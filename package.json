@@ -112,7 +112,7 @@
     "react-dom": "^18.2.0",
     "svg-path-bbox": "^2.1.0",
     "typescript": "^5.4.3",
-    "vite": "^7.3.7",
+    "vite": "^7.3.8",
     "vitest": "^4.1.12"
   },
   "dependencies": {

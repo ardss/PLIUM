@@ -6,7 +6,6 @@ import {
   compareVersions,
   isTrustedUpdateChannel,
   parseUpdateChannelYml,
-  releaseApiUrl,
   resolveInstallPolicy
 } from '../electron/main/updateChannel'
 
@@ -51,10 +50,7 @@ describe('update channel — approval gate', () => {
     })
   })
 
-  it('builds feed URLs from the same single source of truth', () => {
-    expect(releaseApiUrl()).toBe('https://api.github.com/repos/ardss/PLIUM/releases/latest')
-    expect(releaseApiUrl()).toContain(`${UPDATE_CHANNEL.owner}/${UPDATE_CHANNEL.repo}`)
-  })
+
 })
 
 describe('update channel — packaging contract', () => {

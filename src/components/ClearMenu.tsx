@@ -127,7 +127,7 @@ export function ClearMenu({
   }
 
   const confirmClear = () => {
-    if (!pending || Date.now() - pending.armedAt < 300) return
+    if (!pending) return
     // Never delete newly captured items that were absent from the preview.
     const currentIds = selectClearIds(items, pending.scope, pending.armedAt)
     if (!sameClearIds(currentIds, pending.ids)) {

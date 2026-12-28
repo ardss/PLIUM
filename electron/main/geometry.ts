@@ -80,6 +80,17 @@ export function samePhysicalWorkArea(
   return union > 0 && intersection / union >= 0.82
 }
 
+/** Keep a user's chosen monitor across temporary disconnects or remote virtual displays. */
+export function classifySavedDisplay(
+  saved: { id?: number; workArea?: { x: number; y: number; width: number; height: number } },
+  resolved: DisplayInfo,
+  available: Array<Pick<DisplayInfo, 'id'>>
+): 'present' | 'recovered' | 'unavailable' {
+  if (saved.id !== undefined && available.some(d => d.id === saved.id)) return 'present'
+  if (saved.workArea && samePhysicalWorkArea(saved.workArea, resolved.workArea)) return 'recovered'
+  return saved.id !== undefined ? 'unavailable' : 'present'
+}
+
 export function computeStickBounds(params: StickBoundsParams): StickBoundsResult {
   const { position, displays, displayId, savedWorkArea, savedScaleFactor, windowWidth, currentBounds } = params
 

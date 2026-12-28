@@ -29,7 +29,6 @@ import { DashedOutline } from './DashedOutline'
 import { isKept } from '../../shared/itemMeta'
 import { dockBladeHeight } from '../../shared/types'
 import { DOCK_MOTION, dockMotionVars, chevronPoints, chevronStroke } from '../lib/dockMotion'
-import { dockFlip } from '../lib/dockFlipBus'
 import { playButtonClickSound } from '../lib/soundEffects'
 
 import { useTranslation } from '../i18n'
@@ -86,32 +85,10 @@ export function Panel() {
     dockAnimHRef.current = h
     setDockAnimH(h)
   }
-  // The visual row reflow and blade height change must start together.
-  // Main-process settings:update delays shrinking the *native* Electron
-  // window until this visual transition ends, avoiding clipping on collapse.
-  const axisTransitionTimerRef = useRef<number | null>(null)
-  useEffect(() => () => {
-    if (axisTransitionTimerRef.current !== null) clearTimeout(axisTransitionTimerRef.current)
-    document.documentElement.removeAttribute('data-dock-axis-transition')
-  }, [])
   const commitRows = (rows: number) => {
-    const previous = useStore.getState().settings.dockRows ?? 1
-    if ((previous > 1) !== (rows > 1)) {
-      // A collapsed pinned accordion is full-width in multi-row mode but
-      // zero-width in single-row mode. Letting CSS transition that invisible
-      // width delays the recent-section reflow by ~350ms, making visible
-      // cards jump 430px AFTER their FLIP. Snap the hidden accordion width
-      // immediately when switching scroll axes; FLIP animates the cards.
-      document.documentElement.setAttribute('data-dock-axis-transition', '1')
-      if (axisTransitionTimerRef.current !== null) clearTimeout(axisTransitionTimerRef.current)
-      axisTransitionTimerRef.current = window.setTimeout(() => {
-        document.documentElement.removeAttribute('data-dock-axis-transition')
-        axisTransitionTimerRef.current = null
-      }, DOCK_MOTION.durationMs + 80)
-    }
-    dockFlip.capture()
     void patchSettings({ dockRows: rows > 1 ? 3 : 1 })
   }
+
   // When the committed height changes elsewhere (launch, sync), follow it:
   // snap down (the window is already there), tween up on the next frame.
   useEffect(() => {

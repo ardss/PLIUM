@@ -14,7 +14,7 @@
  * (remote desktop, KVM switches, accessibility tools) and it turns "when can I
  * update?" into an external condition nobody controls.
  */
-import { app, net } from 'electron'
+import { app } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as electronUpdater from 'electron-updater'
@@ -26,7 +26,6 @@ import {
   compareVersions,
   isTrustedUpdateChannel,
   parseUpdateChannelYml,
-  releaseApiUrl,
   resolveInstallPolicy,
   type InstallPolicy,
   type UpdateChannelConfig
@@ -206,128 +205,48 @@ export function triggerBackgroundCheck(delayMs = 3000): void {
   const updater = getAutoUpdater()
   if (!updater) return
   console.log('[AutoUpdater] Background check scheduled (mode switch).')
-  _backgroundTimer = setTimeout(() => {
+  _backgroundTimer = setTimeout(async () => {
     _backgroundTimer = null
     try {
-      const result = updater.checkForUpdates()
-      if (result && typeof result.catch === 'function') {
-        result.catch((err: unknown) => console.warn('[AutoUpdater] triggered check failed:', messageOf(err)))
-      }
+      await updater.checkForUpdates()
     } catch (err) {
-      console.warn('[AutoUpdater] triggered check threw:', messageOf(err))
+      console.warn('[AutoUpdater] check failed:', messageOf(err))
     }
   }, Math.max(0, delayMs))
 }
 
 /**
- * Fast direct check against the PLIUM GitHub Releases API. Resolves in well
- * under a second and never throws; `null` means "could not tell".
- */
-function checkReleaseApi(): Promise<{ tag_name?: string } | null> {
-  return new Promise((resolve) => {
-    try {
-      const request = net.request({ method: 'GET', url: releaseApiUrl() })
-      request.setHeader('User-Agent', 'PLIUM-App')
-      request.setHeader('Accept', 'application/vnd.github.v3+json')
-
-      const timer = setTimeout(() => {
-        try {
-          request.abort()
-        } catch {
-          /* ignore */
-        }
-        resolve(null)
-      }, 4000)
-
-      request.on('response', (response) => {
-        let body = ''
-        response.on('data', (chunk) => {
-          body += chunk
-        })
-        response.on('end', () => {
-          clearTimeout(timer)
-          try {
-            resolve(response.statusCode === 200 ? (JSON.parse(body) as { tag_name?: string }) : null)
-          } catch {
-            resolve(null)
-          }
-        })
-      })
-
-      request.on('error', () => {
-        clearTimeout(timer)
-        resolve(null)
-      })
-
-      request.end()
-    } catch {
-      resolve(null)
-    }
-  })
-}
-
-/**
- * Manual "check now". Tries the fast release API first so the UI answers
- * immediately, then falls back to electron-updater so a download remains
- * possible from the same code path.
+ * Manual update check follows a single validated update channel.
+ * No competing GitHub API fast path or retry-on-failure side effects.
  */
 export async function checkForUpdatesManual(): Promise<{ status: string; version?: string; error?: string }> {
-  if (isStoreBuild()) {
-    return { status: 'up-to-date', version: app.getVersion() }
-  }
+  if (isStoreBuild()) return { status: 'up-to-date', version: app.getVersion() }
   if (!updaterUsable()) {
     return { status: 'error', error: _channelError ?? 'updates are unavailable for this build' }
   }
-
-  const currentVersion = app.getVersion()
-
-  const fast = await checkReleaseApi()
-  if (fast?.tag_name) {
-    const latestVersion = fast.tag_name.replace(/^v/i, '')
-    if (compareVersions(latestVersion, currentVersion) > 0) {
-      console.log(`[AutoUpdater] Release API reports v${latestVersion} (current v${currentVersion})`)
+  const updater = getAutoUpdater()
+  if (!updater) return { status: 'error', error: 'update component is unavailable in this build' }
+  try {
+    const latestVersion = (await updater.checkForUpdates())?.updateInfo?.version
+    if (latestVersion && compareVersions(latestVersion, app.getVersion()) > 0) {
       _cachedUpdateInfo = { hasUpdate: true, latestVersion, downloaded: false }
       pushState.updateAvailable({ version: latestVersion })
       return { status: 'available', version: latestVersion }
     }
-    console.log(`[AutoUpdater] Release API confirms v${currentVersion} is current`)
-    return { status: 'up-to-date', version: currentVersion }
-  }
-
-  const updater = getAutoUpdater()
-  if (!updater) {
-    return { status: 'error', error: 'update component is unavailable in this build' }
-  }
-  try {
-    const result = await updater.checkForUpdates()
-    const latest = result?.updateInfo?.version
-    if (latest && compareVersions(latest, currentVersion) > 0) {
-      _cachedUpdateInfo = { hasUpdate: true, latestVersion: latest, downloaded: false }
-      pushState.updateAvailable({ version: latest })
-      return { status: 'available', version: latest }
-    }
-    return { status: 'up-to-date', version: currentVersion }
+    return { status: 'up-to-date', version: app.getVersion() }
   } catch (err) {
     return { status: 'error', error: messageOf(err) }
   }
 }
 
-/** Download the pending update in manual/notify mode. */
+/** Download once; on failure report an error and let the user retry. */
 export async function startUpdateDownload(): Promise<void> {
-  if (isStoreBuild() || !updaterUsable()) return
+  if (isStoreBuild()) return
+  if (!updaterUsable()) throw new Error(_channelError ?? 'update feed is unavailable')
   const updater = getAutoUpdater()
-  if (!updater) return
-  try {
-    await updater.downloadUpdate()
-  } catch (err) {
-    console.warn('[AutoUpdater] downloadUpdate failed, retrying after a fresh check:', messageOf(err))
-    try {
-      await updater.checkForUpdates()
-      await updater.downloadUpdate()
-    } catch (retryErr) {
-      console.error('[AutoUpdater] downloadUpdate retry failed:', messageOf(retryErr))
-    }
-  }
+  if (!updater) throw new Error('update component is unavailable')
+  // Let the caller display a real failure instead of swallowing it.
+  await updater.downloadUpdate()
 }
 
 /**
@@ -414,16 +333,9 @@ export function initAutoUpdater(): void {
   }) as never)
 
   if (policy.checkAtStartup) {
-    setTimeout(() => {
-      try {
-        const result = updater.checkForUpdates()
-        if (result && typeof result.catch === 'function') {
-          result.catch((err: unknown) => console.warn('[AutoUpdater] startup check failed:', messageOf(err)))
-        }
-      } catch (err) {
-        console.warn('[AutoUpdater] startup check threw:', messageOf(err))
-      }
-    }, 3000)
+    // Share one cancellable timer with settings changes. Switching to 'off'
+    // before the check starts must not leave a second startup check running.
+    triggerBackgroundCheck()
   } else {
     console.log('[AutoUpdater] Updates disabled by user setting. Staying network-silent.')
   }

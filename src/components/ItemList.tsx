@@ -19,8 +19,7 @@ import { playExpandSound, playButtonClickSound } from '../lib/soundEffects'
 
 import { useTranslation } from '../i18n'
 import { publishListScroll, subscribeSliderDrag } from '../lib/dockScrollBus'
-import { dockFlip } from '../lib/dockFlipBus'
-import { DOCK_MOTION, easingWaapi } from '../lib/dockMotion'
+import { DOCK_MOTION } from '../lib/dockMotion'
 
 /**
  * Reopening the shelf after this long (or after something new was copied)
@@ -51,7 +50,6 @@ export function ItemList() {
   const isDraggingCard = useStore((s) => !!s.internalDragReq)
   const stickPosition = useStore((s) => s.settings.stickPosition)
   const reduceMotion = useStore((s) => !!s.settings.reduceMotion)
-  const expandedStackId = useStore((s) => s.expandedStackId)
   const isHorizontal = stickPosition === 'top'
   // Two Dock states: one row compact, three rows expanded.
   const dockRows = useStore((s) => s.settings.dockRows) || 1
@@ -524,146 +522,6 @@ export function ItemList() {
     if (!el || typeof el.animate !== 'function') return
     el.animate([{ opacity: 0.45 }, { opacity: 1 }], { duration: 120, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' })
   }, [filterKey, hasStack])
-
-  // ── Row-change FLIP ─────────────────────────────────────────────────────
-  // Cards keep their identity and fly from their old position to the new
-  // layout (the half-visible 5th card in 1-row glides into row 2's start;
-  // cards beyond it follow). Positions are measured in CONTENT space (rect
-  // Preserve actual painted screen coordinates. Switching multi-row ->
-  // single-row clamps scrollTop to zero DURING the same React commit; the
-  // former content-relative FLIP mistakenly added the old scrollTop back
-  // to the start position, making all visible cards jump by that distance.
-  // Viewport rects also survive a live mid-flight reversal.
-  const flipSnap = useRef<Map<string, { x: number; y: number; w: number; h: number }> | null>(null)
-  const flipAnchor = useRef<{ id: string; x: number; y: number; wasHorizontal: boolean; wasScrolled: boolean } | null>(null)
-  const cardVisualPos = (el: HTMLElement) => {
-    const r = el.getBoundingClientRect()
-    return { x: r.left, y: r.top, w: r.width, h: r.height }
-  }
-  useEffect(() => {
-    return dockFlip.bind(() => {
-      const list = listRef.current
-      if (!list) return
-      const snap = new Map<string, { x: number; y: number; w: number; h: number }>()
-      list.querySelectorAll<HTMLElement>('.list-stack .item').forEach((el) => {
-        const id = el.querySelector<HTMLElement>('.item-main')?.dataset.id
-        if (id) snap.set(id, cardVisualPos(el))
-      })
-      flipSnap.current = snap
-
-      // When a scrolled multi-row list becomes a single horizontal strip,
-      // retain the card the user is actually viewing. Without this anchor,
-      // visible cards can fly thousands of pixels to an off-screen target in
-      // 420ms; their first frame is continuous, but the gesture looks jumpy.
-      const wasHorizontal = !list.classList.contains('multi-row') && list.classList.contains('horizontal')
-      const wasScrolled = wasHorizontal ? list.scrollLeft > 60 : list.scrollTop > 60
-      const visibleCards: Array<{ id: string; x: number; y: number }> = []
-      if (wasScrolled) {
-        const lr = list.getBoundingClientRect()
-        list.querySelectorAll<HTMLElement>('.recent-section > .item').forEach((el) => {
-          const id = el.querySelector<HTMLElement>('.item-main')?.dataset.id
-          if (!id) return
-          const r = el.getBoundingClientRect()
-          const iw = Math.max(0, Math.min(r.right, lr.right) - Math.max(r.left, lr.left))
-          const ih = Math.max(0, Math.min(r.bottom, lr.bottom) - Math.max(r.top, lr.top))
-          if (r.width <= 0 || r.height <= 0 || iw * ih < r.width * r.height * 0.40) return
-          // Keep the first substantially visible row/column as a spatial
-          // landmark, not the center-most card: centering later rows causes
-          // the earlier visible row to fly off the other edge on collapse.
-          visibleCards.push({ id, x: r.left, y: r.top })
-        })
-      }
-      visibleCards.sort((a, b) =>
-        Math.abs(a.y - b.y) > 3 ? a.y - b.y : a.x - b.x
-      )
-      const leadingCard = visibleCards[0]
-      flipAnchor.current = leadingCard
-        ? { ...leadingCard, wasHorizontal, wasScrolled }
-        : null
-    })
-  }, [])
-
-  useLayoutEffect(() => {
-    const list = listRef.current
-    const snap = flipSnap.current
-    if (!list || !snap) return
-    flipSnap.current = null
-    const anchor = flipAnchor.current
-    flipAnchor.current = null
-    // Only transfer the scroll anchor when changing scroll AXES and when
-    // the user was already away from the beginning. New/top views still
-    // open from the normal newest-first position.
-    if (anchor && anchor.wasHorizontal !== axisIsHorizontal && anchor.wasScrolled) {
-      const node = Array.from(list.querySelectorAll<HTMLElement>('.recent-section > .item'))
-        .find(el => el.querySelector<HTMLElement>('.item-main')?.dataset.id === anchor.id)
-      if (node) {
-        const r = node.getBoundingClientRect()
-        if (axisIsHorizontal) list.scrollLeft += r.left - anchor.x
-        else list.scrollTop += r.top - anchor.y
-      }
-    }
-    if (reduceMotion || typeof list.animate !== 'function') return
-    const cards = Array.from(list.querySelectorAll<HTMLElement>('.list-stack .item'))
-    // First cancel old transform animations, then batch-read all final positions.
-    // Never interleave layout reads with el.animate() writes: doing so forces
-    // repeated synchronous layouts when switching a long clipboard history.
-    for (const el of cards) {
-      const id = el.querySelector<HTMLElement>('.item-main')?.dataset.id
-      if (!id || !snap.has(id)) continue
-      for (const animation of el.getAnimations()) {
-        const effect = animation.effect as KeyframeEffect | null
-        const frames = (effect?.getKeyframes?.() ?? []) as Array<Record<string, unknown>>
-        if (frames.some((frame) => typeof frame.transform === 'string' && frame.transform !== 'none')) {
-          animation.cancel()
-        }
-      }
-    }
-    const nextRects = new Map<HTMLElement, ReturnType<typeof cardVisualPos>>()
-    for (const el of cards) {
-      const id = el.querySelector<HTMLElement>('.item-main')?.dataset.id
-      if (id && snap.has(id)) nextRects.set(el, cardVisualPos(el))
-    }
-    const viewport = list.getBoundingClientRect()
-    cards.forEach((el) => {
-      const id = el.querySelector<HTMLElement>('.item-main')?.dataset.id
-      if (!id) return
-      const from = snap.get(id)
-      if (!from) return // card born in the new layout — no flight
-      // Retarget from the card's LIVE painted position captured above.
-      // Cancel the previous FLIP before measuring the NEW layout endpoint:
-      // getBoundingClientRect() still includes an old WAAPI transform until
-      // cancellation, so measuring "to" first causes a reversal snap.
-      // Do not cancel opacity/copy-ripple animations.
-      const to = nextRects.get(el)
-      if (!to) return
-      // Do not animate cards that are offscreen at BOTH endpoints. A scrolled
-      // 3-row -> 1-row switch can move a virtualized card by 2000+px while
-      // its entire trajectory remains clipped; these wasted composited
-      // flights inflate motion metrics and compete with visible card work.
-      const canSee = (p: typeof to) =>
-        p.x + p.w > viewport.left - 8 &&
-        p.x < viewport.right + 8 &&
-        p.y + p.h > viewport.top - 8 &&
-        p.y < viewport.bottom + 8
-      if (!canSee(from) && !canSee(to)) return
-      const dx = from.x - to.x
-      const dy = from.y - to.y
-      // Stack expansion can change the tile's own width (210 -> 254px+).
-      // Animate it visually with a horizontal FLIP scale, while flexbox
-      // reflows ONCE to the target width. Never tween CSS width each frame:
-      // that would repeatedly wrap all neighboring cards.
-      const scaleX = isHorizontal && to.w > 0 ? from.w / to.w : 1
-      const resize = Math.abs(from.w - to.w) > 1 && isHorizontal
-      if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && !resize) return
-      el.animate(
-        [
-          { transform: `translate(${dx}px, ${dy}px)${resize ? ` scaleX(${scaleX})` : ''}`, transformOrigin: 'left top' },
-          { transform: 'none', transformOrigin: 'left top' }
-        ],
-        { duration: DOCK_MOTION.durationMs, easing: easingWaapi() }
-      )
-    })
-  }, [dockRows, reduceMotion, pinned, recent, expandedStackId, axisIsHorizontal])
 
   // Cards in or near the list's view are marked data-near and always drawn
   // (item.css); the rest stay culled by content-visibility: auto. Left to

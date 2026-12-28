@@ -1,6 +1,6 @@
 # PLIUM · Privacy and local data
 
-**Updated 2026-11-19 — PLIUM 1.0.0**
+**Updated 2026-12-16**
 
 PLIUM is a local Windows clipboard shelf derived from Edge-Drop. Clipboard text, URLs, files, images and screenshots can contain sensitive information. Only use PLIUM on devices where you are comfortable retaining clipboard history locally.
 
@@ -10,7 +10,7 @@ PLIUM stores settings, clipboard history, pinned items and notes within its own 
 
 ## Network activity
 
-PLIUM makes outbound requests in exactly two situations.
+Normal local clipboard capture and history do not require a network request. The following features can make network requests:
 
 1. **Update checks.** Unless you switch updates off, PLIUM asks the public GitHub Releases API for the newest PLIUM version:
 
@@ -18,7 +18,9 @@ PLIUM makes outbound requests in exactly two situations.
 
    That request carries no clipboard content, no history, no account identifier, no telemetry and no device fingerprint — only the HTTPS request itself, which GitHub sees like any other download of a public file. If a newer version exists and your mode allows it, PLIUM downloads the installer from `https://github.com/ardss/PLIUM/releases`.
 
-2. **Links you open.** Opening an external link from the app hands the URL to your default browser, which then makes its own request.
+2. **Web images you explicitly drag into PLIUM.** If PLIUM cannot decode the dropped image locally and the supplied image address uses HTTP or HTTPS, PLIUM requests that URL to import the image. The image host or a redirect destination can see the requested URL and ordinary connection information, such as your IP address. The request fetches that one image; it is not a clipboard-history or local-file upload. Avoid dragging private or signed image URLs if you do not want the host to receive the request.
+
+3. **Links you open.** Opening an external link from the app hands the URL to your default browser, which then makes its own request.
 
 ### What your update setting changes
 
@@ -32,7 +34,7 @@ An update is installed while PLIUM is not running. PLIUM does not watch your key
 
 The update channel is PLIUM's own repository and nothing else. PLIUM does not connect to the upstream Edge-Drop release feed, and it will not install an upstream package over itself: a packaged build whose update feed points anywhere else disables updating rather than trusting it.
 
-We do not claim Windows, Electron or other software on the device makes zero outbound requests.
+Turning updates off disables PLIUM update traffic; it does not prevent requests made when you choose to import a web image or open a link. We do not claim Windows, Electron or other software on the device makes zero outbound requests.
 
 ## Removal and migration
 

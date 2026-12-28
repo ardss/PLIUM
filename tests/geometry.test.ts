@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeStickBounds, type DisplayInfo } from '../electron/main/geometry'
+import { computeStickBounds, classifySavedDisplay, type DisplayInfo } from '../electron/main/geometry'
 
 function makeDisplay(
   id: number, x: number, y: number, w: number, h: number,
@@ -201,5 +201,28 @@ describe('PLIUM actual Electron display coordinates after Windows A reboot', () 
       windowWidth: 384
     })
     expect(result.displayId).toBe(3600601832)
+  })
+})
+
+describe('saved monitor preference is not destroyed by a temporary fallback', () => {
+  const chosen = makeDisplay(200, 1707, -195, 2196, 1188, { scaleFactor: 1.75 })
+  const oldSaved = { id: 99, workArea: { x: 1707, y: -227, width: 2194, height: 1186 } }
+
+  it('identifies a rebooted secondary when only the numeric ID changed', () => {
+    expect(classifySavedDisplay(oldSaved, chosen, [PRIMARY, chosen])).toBe('recovered')
+  })
+
+  it('does not overwrite the chosen monitor when RDP exposes only a virtual display', () => {
+    const virtual = makeDisplay(500, 0, 0, 1024, 768, { isPrimary: true })
+    expect(classifySavedDisplay(oldSaved, virtual, [virtual])).toBe('unavailable')
+  })
+
+  it('retains the exact present ID even after its physical location changes', () => {
+    const moved = makeDisplay(oldSaved.id, 0, 0, 1920, 1040)
+    expect(classifySavedDisplay(oldSaved, moved, [moved, chosen])).toBe('present')
+  })
+
+  it('does not fabricate a selection if no monitor was saved', () => {
+    expect(classifySavedDisplay({}, PRIMARY, [PRIMARY])).toBe('present')
   })
 })

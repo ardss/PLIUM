@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { writeImageToClipboard } from '../electron/main/ipc'
-import { nativeImage } from 'electron'
+import { registerIpc, writeImageToClipboard } from '../electron/main/ipc'
+import { app, ipcMain, nativeImage, net, protocol } from 'electron'
+import { getStore, getWatcher } from '../electron/main/state'
 import * as clipboard from '../electron/clipboard/osClipboard'
 
 vi.mock('../electron/clipboard/osClipboard', () => {
@@ -16,6 +17,7 @@ vi.mock('../electron/clipboard/osClipboard', () => {
 
 vi.mock('electron', () => {
   return {
+    net: { fetch: vi.fn() },
     nativeImage: {
       createFromPath: vi.fn((path: string) => {
         if (path.includes('valid.png')) {
@@ -43,7 +45,7 @@ vi.mock('electron', () => {
       })
     },
     app: {
-      isPackaged: false,
+      isPackaged: true, // IPC tests do not boot the unpackaged app profile
       getAppPath: () => 'C:\\mock\\app',
       getPath: () => 'C:\\mock\\userData',
       disableHardwareAcceleration: vi.fn(),
@@ -93,6 +95,7 @@ vi.mock('../electron/main/powershell', () => ({
 
 vi.mock('../electron/main/state', () => ({
   getStore: vi.fn(),
+  loadSettings: vi.fn(() => ({ historyLimit: 250, incognito: false })),
   getWatcher: vi.fn(),
   pushState: {
     items: vi.fn(),
@@ -139,4 +142,47 @@ describe('writeImageToClipboard (#44)', () => {
     await writeImageToClipboard(null)
     expect(clipboard.writeImage).not.toHaveBeenCalled()
   })
+})
+
+describe('main process startup ownership (mocked Electron)', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+  })
+
+  it('quits a secondary process without registering any startup or shutdown work', async () => {
+    vi.mocked(app.requestSingleInstanceLock).mockReturnValueOnce(false)
+    await import('../electron/main/index')
+    expect(app.quit).toHaveBeenCalledOnce()
+    expect(app.whenReady).not.toHaveBeenCalled()
+    expect(app.on).not.toHaveBeenCalled()
+    expect(protocol.registerSchemesAsPrivileged).not.toHaveBeenCalled()
+    expect(getStore).not.toHaveBeenCalled()
+  })
+
+  it('does not touch the store if the owner exits before the startup callback', async () => {
+    await import('../electron/main/index')
+    const beforeQuit = vi.mocked(app.on).mock.calls.find(([event]) => event === 'before-quit')?.[1]
+    expect(beforeQuit).toBeTypeOf('function')
+    Reflect.apply(beforeQuit!, app, [])
+    expect(getStore).not.toHaveBeenCalled()
+    expect(getWatcher).not.toHaveBeenCalled()
+  })
+})
+
+it('does not log URLs or error details when a dropped image cannot be fetched', async () => {
+  const source = 'https://example.invalid/test.png?private=fixture'
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    vi.mocked(net.fetch).mockRejectedValueOnce(new Error('fetch failed: ' + source))
+    vi.mocked(getStore).mockReturnValue({ add: vi.fn(), toDto: vi.fn(() => []) } as unknown as ReturnType<typeof getStore>)
+    registerIpc()
+    const handler = vi.mocked(ipcMain.handle).mock.calls.find(([channel]) => channel === 'item:add-data')?.[1]
+    expect(handler).toBeTypeOf('function')
+    await Reflect.apply(handler!, ipcMain, [null, { kind: 'image', imageUrl: source }])
+    expect(net.fetch).toHaveBeenCalledWith(source, { signal: expect.any(AbortSignal) })
+    expect(error.mock.calls).toEqual([['[IPC] Failed to process dropped image']])
+  } finally {
+    error.mockRestore()
+  }
 })

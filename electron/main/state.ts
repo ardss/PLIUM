@@ -6,6 +6,7 @@
  * here so there's one path that re-pushes the DTO list.
  */
 import { ItemStore } from '../store/ItemStore'
+import { applyStartupHistoryPolicy } from './startupHistory'
 import { ClipboardWatcher } from '../clipboard/ClipboardWatcher'
 import { loadSettings, saveSettings } from '../store/settings'
 import type { ClipboardItemDto, Settings } from '../../shared/types'
@@ -55,15 +56,7 @@ export function initState(): void {
     console.error('[State] Staged temp reconciliation failed:', err)
   }
 
-  // One-time v0.2.6 upgrade migration: clear unpinned items once & set default historyLimit to 250
-  const currentSettings = loadSettings()
-  if (!currentSettings.v026UpgradeCleaned) {
-    console.log('[State] Executing one-time v0.2.6 upgrade migration: clearing unpinned items & setting historyLimit to 250...')
-    store.clearUnpinned()
-    saveSettings({ v026UpgradeCleaned: true, historyLimit: 250 })
-  } else if (currentSettings.clearUnpinnedOnRestart) {
-    store.clearUnpinned()
-  }
+  applyStartupHistoryPolicy(store, loadSettings())
   store.pruneExpired(loadSettings().autoDeleteHours)
 
   for (const item of store.toDto()) {

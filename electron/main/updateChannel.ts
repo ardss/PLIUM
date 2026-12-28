@@ -61,14 +61,7 @@ export function isTrustedUpdateChannel(channel: UpdateChannelConfig | null): boo
   )
 }
 
-/** Human-readable feed URL used for the fast GitHub API check and for diagnostics. */
-export function releaseApiUrl(owner = UPDATE_CHANNEL.owner, repo = UPDATE_CHANNEL.repo): string {
-  return `https://api.github.com/repos/${owner}/${repo}/releases/latest`
-}
 
-export function releasePageUrl(owner = UPDATE_CHANNEL.owner, repo = UPDATE_CHANNEL.repo): string {
-  return `https://github.com/${owner}/${repo}/releases`
-}
 
 /** How an already-downloaded update should reach the disk. */
 export interface InstallPolicy {

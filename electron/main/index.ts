@@ -2,18 +2,20 @@
  * Electron main process entry point.
  *
  * Lifecycle:
- *   1. Single-instance lock (only one Edge-Drop may run).
+ *   1. Single-instance lock (only the owning PLIUM process starts).
  *   2. App 'ready' -> ensure dirs, create the edge window + tray, register the
  *      image protocol + IPC handlers, start the clipboard watcher.
  *   3. On 'window-all-closed' we DON'T quit (the panel is hidden, not closed).
  *   4. Quit from the tray menu tears everything down cleanly.
  */
 import { app, BrowserWindow, protocol, session } from 'electron'
+import { configureDevelopmentProfile } from './developmentProfile'
 import { APP_CONFIG, runtime } from './config'
 import { ensureDirs, PATHS } from '../store/paths'
-import { createWindow, getMainWindow, setInteractive, setVisible, startCursorPoll, stopCursorPoll, stopHeartbeat, setHotZoneWidth, registerTaskbarCreatedListener, isInteractive } from './window'
+import { createWindow, getMainWindow, setVisible, startCursorPoll, stopCursorPoll, stopHeartbeat, setHotZoneWidth, registerTaskbarCreatedListener, isInteractive } from './window'
 import { createTray, registerIncognitoApplier, refreshTray } from './tray'
 import { registerIpc, registerSendListeners } from './ipc'
+import { registerGlobalHotkey } from './globalHotkey'
 import { reconcileLaunchAtLoginOnStartup } from './loginItems'
 import { isStoreBuild, shouldStartHidden } from './config'
 import { prewarmDragIcons, setFileNameWords } from './drag'
@@ -52,10 +54,13 @@ app.commandLine.appendSwitch('js-flags', '--max-old-space-size=512 --expose-gc')
 /** After an update, a silent start at login shows the new tour this long after launch (see onboardingDue). */
 const UPDATE_TOUR_DELAY_AT_LOGIN_MS = 15_000
 
+configureDevelopmentProfile(app)
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
   app.quit()
-} else {
+}
+
+function registerPrimaryLifecycle(): void {
   app.on('second-instance', () => {
     // If a second copy launches, just reveal the existing panel.
     setVisible(true)
@@ -64,119 +69,127 @@ if (!gotLock) {
   app.on('browser-window-blur', () => {
     triggerFullscreenCheck()
   })
+
+  // ---- before ready: register privileged protocol ----------------------------
+  // Must happen before app is ready so we can declare it as privileged (bypass
+  // CSP for image loads).
+  protocol.registerSchemesAsPrivileged([
+    {
+      scheme: APP_CONFIG.imageProtocol,
+      privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true }
+    }
+  ])
+
+  // ---- app lifecycle ---------------------------------------------------------
+  let stateStarted = false
+  app.on('before-quit', () => {
+    runtime.quitting = true
+    if (!stateStarted) return // no initialized history or staged files to flush
+    stopCursorPoll()
+    stopHeartbeat()
+    stopStateTimers()
+    stopFullscreenMonitor()
+    getWatcher().stop()
+    try {
+      getStore().persistSync()
+    } catch { /* ignore */ }
+    try {
+      flushStagedTempRegistry()
+    } catch { /* ignore */ }
+    try {
+      const { globalShortcut } = require('electron')
+      globalShortcut.unregisterAll()
+    } catch { /* ignore */ }
+  })
+
+  app.whenReady().then(() => {
+    if (runtime.quitting) return
+    // GitHub NSIS needs an explicit AUMID. Store packages already have one from
+    // the AppX identity; overriding it breaks toasts and taskbar grouping.
+    if (!isStoreBuild()) {
+      app.setAppUserModelId('com.ardss.plium')
+    }
+
+    ensureDirs()
+    // NOTE: temp cleanup is intentionally NOT a blind wipe anymore. Staged drag
+    // and paste artifacts are lifecycle-managed (see stagedTemp.ts) and are
+    // reconciled against living history inside initState().
+
+    // Lock the renderer session down: block all permission requests by default.
+    const ses = session.defaultSession
+    ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
+
+    // Register the image protocol: edgelocal://<imageId> -> the staged image file.
+    registerImageProtocol()
+
+    createWindow()
+    startCursorPoll()
+    startFullscreenMonitor()
+    createTray()
+    registerTaskbarCreatedListener(refreshTray)
+
+    // Register global shortcut to toggle panel
+    registerGlobalHotkey()
+    registerIpc()
+    registerSendListeners()
+    initState()
+    stateStarted = true
+    prewarmDragIcons(isInteractive)
+
+    // Reflect settings immediately.
+    const settings = loadSettings()
+    const hiddenLaunch = shouldStartHidden()
+    if (hiddenLaunch) {
+      console.log('[Main] Login launch detected (--hidden / wasOpenedAtLogin) — starting silently in tray')
+    }
+    const tour = onboardingDue(settings)
+    // The tour plays in the device's own language (Onboarding.tsx); the saved language is left as it is.
+    if (tour === 'first-run' && !hiddenLaunch) {
+      setTimeout(() => {
+        createOnboardingWindow()
+      }, 2000)
+    } else if (tour === 'update') {
+      // Someone who finished an older tour sees this one once. Also on a silent start at login (many
+      // only ever start Edge-Drop that way), later, once Windows has settled.
+      setTimeout(() => {
+        createOnboardingWindow()
+      }, hiddenLaunch ? UPDATE_TOUR_DELAY_AT_LOGIN_MS : 2000)
+    }
+    setHotZoneWidth(settings.hotZoneWidth || 3)
+    // files the app writes (drag-out, paste into Explorer, Save to Downloads) are named in the user's language
+    setFileNameWords(() => ({
+      screenshotName: mainT('files.screenshotName'),
+      imageName: mainT('files.imageName'),
+      image: mainT('files.image'),
+      snippet: mainT('files.snippet')
+    }))
+
+    void reconcileLaunchAtLoginOnStartup().then((reconciled) => {
+      pushState.settings(reconciled)
+    }).catch((err) => {
+      console.error('[Main] Failed to reconcile launch-at-login with Windows:', err)
+    })
+    registerIncognitoApplier((v) => getWatcher().setPaused(v))
+    getWatcher().setPaused(settings.incognito)
+    pushState.settings(settings)
+
+    // Keep the upstream update lifecycle; it already defers network checks.
+    initAutoUpdater()
+
+    // Keep the tray checkmarks in sync after settings change from the UI.
+    // (Tray menu is rebuilt on each open, so no extra wiring is needed here.)
+  })
+
+  app.on('window-all-closed', () => {
+    // Never quit automatically when panel hides/closes; lifecycle is managed by tray.
+  })
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
 }
 
-// ---- before ready: register privileged protocol ----------------------------
-// Must happen before app is ready so we can declare it as privileged (bypass
-// CSP for image loads).
-protocol.registerSchemesAsPrivileged([
-  {
-    scheme: APP_CONFIG.imageProtocol,
-    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true }
-  }
-])
-
-// ---- app lifecycle ---------------------------------------------------------
-app.on('before-quit', () => {
-  runtime.quitting = true
-  stopCursorPoll()
-  stopHeartbeat()
-  stopStateTimers()
-  stopFullscreenMonitor()
-  getWatcher().stop()
-  try {
-    getStore().persistSync()
-  } catch { /* ignore */ }
-  try {
-    flushStagedTempRegistry()
-  } catch { /* ignore */ }
-  try {
-    const { globalShortcut } = require('electron')
-    globalShortcut.unregisterAll()
-  } catch { /* ignore */ }
-})
-
-app.whenReady().then(() => {
-  // GitHub NSIS needs an explicit AUMID. Store packages already have one from
-  // the AppX identity; overriding it breaks toasts and taskbar grouping.
-  if (!isStoreBuild()) {
-    app.setAppUserModelId('com.ardss.plium')
-  }
-
-  ensureDirs()
-  // NOTE: temp cleanup is intentionally NOT a blind wipe anymore. Staged drag
-  // and paste artifacts are lifecycle-managed (see stagedTemp.ts) and are
-  // reconciled against living history inside initState().
-
-  // Lock the renderer session down: block all permission requests by default.
-  const ses = session.defaultSession
-  ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
-
-  // Register the image protocol: edgelocal://<imageId> -> the staged image file.
-  registerImageProtocol()
-
-  createWindow()
-  startCursorPoll()
-  startFullscreenMonitor()
-  createTray()
-  registerTaskbarCreatedListener(refreshTray)
-
-  // Register global shortcut to toggle panel
-  registerGlobalHotkey()
-  registerIpc()
-  registerSendListeners()
-  initState()
-  prewarmDragIcons(isInteractive)
-
-  // Reflect settings immediately.
-  const settings = loadSettings()
-  const hiddenLaunch = shouldStartHidden()
-  if (hiddenLaunch) {
-    console.log('[Main] Login launch detected (--hidden / wasOpenedAtLogin) — starting silently in tray')
-  }
-  const tour = onboardingDue(settings)
-  // The tour plays in the device's own language (Onboarding.tsx); the saved language is left as it is.
-  if (tour === 'first-run' && !hiddenLaunch) {
-    setTimeout(() => {
-      createOnboardingWindow()
-    }, 2000)
-  } else if (tour === 'update') {
-    // Someone who finished an older tour sees this one once. Also on a silent start at login (many
-    // only ever start Edge-Drop that way), later, once Windows has settled.
-    setTimeout(() => {
-      createOnboardingWindow()
-    }, hiddenLaunch ? UPDATE_TOUR_DELAY_AT_LOGIN_MS : 2000)
-  }
-  setHotZoneWidth(settings.hotZoneWidth || 3)
-  // files the app writes (drag-out, paste into Explorer, Save to Downloads) are named in the user's language
-  setFileNameWords(() => ({
-    screenshotName: mainT('files.screenshotName'),
-    imageName: mainT('files.imageName'),
-    image: mainT('files.image'),
-    snippet: mainT('files.snippet')
-  }))
-
-  void reconcileLaunchAtLoginOnStartup().then((reconciled) => {
-    pushState.settings(reconciled)
-  }).catch((err) => {
-    console.error('[Main] Failed to reconcile launch-at-login with Windows:', err)
-  })
-  registerIncognitoApplier((v) => getWatcher().setPaused(v))
-  getWatcher().setPaused(settings.incognito)
-  pushState.settings(settings)
-  initAutoUpdater()
-
-  // Keep the tray checkmarks in sync after settings change from the UI.
-  // (Tray menu is rebuilt on each open, so no extra wiring is needed here.)
-})
-
-app.on('window-all-closed', () => {
-  // Never quit automatically when panel hides/closes; lifecycle is managed by tray.
-})
-
-app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow()
-})
+if (gotLock) registerPrimaryLifecycle()
 
 // ---- image protocol handler ------------------------------------------------
 function registerImageProtocol(): void {
@@ -319,43 +332,4 @@ async function createThumbnailResponse(filePath: string, isStoredCapture: boolea
   }
 
   return new Response(new Uint8Array(payload.body), { status: 200, headers })
-}
-
-// Silence unused import in environments where setVisible isn't referenced
-// after the refactor (kept for second-instance wiring above).
-void setInteractive
-
-let _lastHotkeyToggleTime = 0
-
-export function registerGlobalHotkey(targetHotkey?: string): boolean {
-  try {
-    const { globalShortcut } = require('electron')
-    globalShortcut.unregisterAll()
-    const settings = loadSettings()
-    const hotkey = targetHotkey || settings.toggleHotkey || 'Alt+C'
-
-    const success = globalShortcut.register(hotkey, () => {
-      if (runtime.quitting) return
-      const now = Date.now()
-      if (now - _lastHotkeyToggleTime < 500) return
-      _lastHotkeyToggleTime = now
-      pushState.togglePanel()
-    })
-
-    if (!success && hotkey !== 'Alt+C') {
-      console.warn(`[Main] Failed to register global shortcut ${hotkey}, falling back to Alt+C`)
-      globalShortcut.register('Alt+C', () => {
-        if (runtime.quitting) return
-        const now = Date.now()
-        if (now - _lastHotkeyToggleTime < 500) return
-        _lastHotkeyToggleTime = now
-        pushState.togglePanel()
-      })
-      return false
-    }
-    return success
-  } catch (err) {
-    console.error('[Main] Failed to register global shortcut:', err)
-    return false
-  }
 }

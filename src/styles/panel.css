@@ -779,14 +779,6 @@ rect.dashed-outline-shape {
   height: 146px;
 }
 
-/* During single-row/multi-row axis switches the hidden pinned width must
-   snap to its new layout immediately. The card FLIP performs the visible
-   movement; otherwise the accordion finishes its width tween later and
-   the whole Recent row jumps 430px in the final 80ms. */
-[data-dock-axis-transition] .list.horizontal .pinned-accordion.horizontal {
-  transition: none !important;
-}
-
 /* Horizontal Pinned Accordion Drawer — Smooth width transition */
 .pinned-accordion.horizontal {
   display: block;

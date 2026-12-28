@@ -179,6 +179,24 @@ describe('install timing', () => {
     expect(autoUpdater.autoInstallOnAppQuit).toBe(false)
   })
 
+  it('cancels a pending startup check when the user turns updates off', async () => {
+    writeFeed(PLIUM_FEED)
+    state.mode = 'auto'
+    vi.useFakeTimers()
+    try {
+      const updater = await loadUpdater()
+      updater.initAutoUpdater()
+      vi.advanceTimersByTime(100)
+      state.mode = 'off'
+      updater.syncAutoUpdaterState()
+      updater.triggerBackgroundCheck()
+      vi.advanceTimersByTime(10_000)
+      expect(state.checkForUpdates).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('off mode stays network-silent', async () => {
     writeFeed(PLIUM_FEED)
     state.mode = 'off'
@@ -200,6 +218,18 @@ describe('install timing', () => {
     updater.initAutoUpdater()
     updater.quitAndInstallUpdate()
     expect(state.quitAndInstall).not.toHaveBeenCalled()
+  })
+
+  it('reports a missing update feed instead of leaving a manual download spinner active', async () => {
+    const updater = await loadUpdater()
+    await expect(updater.startUpdateDownload()).rejects.toThrow('app-update.yml')
+  })
+
+  it('reports manual download failure to the caller so the UI can exit downloading state', async () => {
+    writeFeed(PLIUM_FEED)
+    state.downloadUpdate.mockRejectedValueOnce(new Error('synthetic download failure'))
+    const updater = await loadUpdater()
+    await expect(updater.startUpdateDownload()).rejects.toThrow('synthetic download failure')
   })
 
   it('installs only after the user asks, once an update is staged', async () => {

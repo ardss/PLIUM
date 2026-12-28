@@ -14,3 +14,22 @@ describe('Dock window/renderer geometry', () => {
     expect(DOCK_MOTION.durationMs).toBe(DOCK_ANIMATION_DURATION_MS)
   })
 })
+
+describe('Top shelf geometry behavior', () => {
+  it('sizes the hover trigger for three actual length choices', async () => {
+    const { getHorizontalDockMetrics } = await import('../src/hooks/useEdgeHover')
+    expect(getHorizontalDockMetrics(1920, 0.5, 0.25).triggerWidth).toBe(275)
+    expect(getHorizontalDockMetrics(1920, 0.5, 0.4).triggerWidth).toBe(400)
+    expect(getHorizontalDockMetrics(1920, 0.5, 0.6).triggerWidth).toBe(575)
+  })
+
+  it('aligns the trigger to the left, center or right of the dock', async () => {
+    const { getHorizontalDockMetrics } = await import('../src/hooks/useEdgeHover')
+    const center = getHorizontalDockMetrics(1920, 0.5, 0.25, 'center')
+    const left = getHorizontalDockMetrics(1920, 0.5, 0.25, 'left')
+    const right = getHorizontalDockMetrics(1920, 0.5, 0.25, 'right')
+    expect(center.triggerLeft).toBe(center.dockCenterX - center.triggerWidth / 2)
+    expect(left.triggerLeft).toBe(left.dockX)
+    expect(right.triggerRight).toBe(right.dockX + right.dockWidth)
+  })
+})

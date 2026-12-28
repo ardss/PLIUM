@@ -6,6 +6,7 @@
  * is a compile-time error rather than a runtime one.
  */
 import { app, ipcMain, nativeImage, shell, net } from 'electron'
+import { fetchImageBytes } from './boundedImage'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
@@ -15,7 +16,7 @@ import { filterValidPaths, isExistingFilePath } from './pathValidation'
 import { type InvokeMap, type InvokeChannel, type SendMap, type SendChannel } from '../../shared/ipc'
 import { getStore, loadSettings, saveSettings, pushState, addFiles, getWatcher } from './state'
 import { resyncHover, sendToMainWindow, setInteractive, setHeartbeatPaused, setHotZoneWidth, repositionWindow, getDisplayListOptions, popUpAndRetract, setWindowFocusable, captureExternalForeground, traceFg, resolvePasteTarget } from './window'
-import { registerGlobalHotkey } from './index'
+import { registerGlobalHotkey } from './globalHotkey'
 import { getOnboardingWindow } from './onboardingWindow'
 import { rebuildTrayMenu } from './tray'
 import { mainT } from './i18n'
@@ -42,7 +43,6 @@ export const COPY_TEXT_MAX = 100_000
 // One pending resize, shared across settings patches. If a new row/edge
 // change arrives mid-animation the old resize is cancelled.
 let pendingDockShrinkResize: ReturnType<typeof setTimeout> | undefined
-let textDragSafetyTimer: ReturnType<typeof setTimeout> | undefined
 
 /**
  * Returns true if the current system clipboard content matches the given item data.
@@ -723,31 +723,29 @@ export function registerIpc(): void {
       try {
         let img = nativeImage.createFromDataURL(imageUrl)
         if (img.isEmpty() && /^https?:\/\//i.test(imageUrl)) {
-          const res = await net.fetch(imageUrl)
-          if (res.ok) {
-            const arrayBuf = await res.arrayBuffer()
-            img = nativeImage.createFromBuffer(Buffer.from(arrayBuf))
-          }
+          const bytes = await fetchImageBytes((signal) => net.fetch(imageUrl, { signal }))
+          if (!bytes) return getStore().toDto()
+          img = nativeImage.createFromBuffer(bytes)
         }
-        if (!img.isEmpty()) {
-          let png: Buffer | null = img.toPNG()
-          const size = img.getSize()
-          data.imageId = createId()
-          data.bytes = png.length
-          data.width = size.width
-          data.height = size.height
-          data.ext = 'png'
-          data.source = 'image'
-          const fromUrl = imageUrl.split(/[\\/]/).pop()?.split('?')[0]
-          if (fromUrl && /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(fromUrl)) {
-            data.fileName = decodeURIComponent(fromUrl)
-          }
-          getStore().stageImageBytes(data.imageId, png)
-          png = null
-          img = null as any
+        if (img.isEmpty()) return getStore().toDto()
+        let png: Buffer | null = img.toPNG()
+        const size = img.getSize()
+        data.imageId = createId()
+        data.bytes = png.length
+        data.width = size.width
+        data.height = size.height
+        data.ext = 'png'
+        data.source = 'image'
+        const fromUrl = imageUrl.split(/[\\/]/).pop()?.split('?')[0]
+        if (fromUrl && /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(fromUrl)) {
+          data.fileName = decodeURIComponent(fromUrl)
         }
-      } catch (err) {
-        console.error('[IPC] Failed to process dropped web image URL:', err)
+        getStore().stageImageBytes(data.imageId, png)
+        png = null
+        img = null as any
+      } catch {
+        console.error('[IPC] Failed to process dropped image')
+        return getStore().toDto()
       }
     }
 
@@ -1014,19 +1012,8 @@ export function registerSendListeners(): void {
   // Chromium owns HTML text drag. Suppress the window's topmost heartbeat
   // until dragend; keep the native file drag handler unchanged.
   on('item:text-drag-active', (_sender, active) => {
-    if (textDragSafetyTimer) clearTimeout(textDragSafetyTimer)
     setOwnDragActive(active)
     setHeartbeatPaused(active)
-    if (active) {
-      // Dragend may not fire if the renderer crashes mid-gesture.
-      textDragSafetyTimer = setTimeout(() => {
-        textDragSafetyTimer = undefined
-        setOwnDragActive(false)
-        setHeartbeatPaused(false)
-      }, 30_000)
-    } else {
-      textDragSafetyTimer = undefined
-    }
   })
 
   on('item:prestage-drag', (_sender, req) => {

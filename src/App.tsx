@@ -238,7 +238,9 @@ export default function App() {
           edge.setInteractive(false)
         }
       } else {
-        if (forceOpen === true) window.dispatchEvent(new Event(EXPLICIT_OPEN_EVENT))
+        // Hotkey toggles arrive without forceOpen; grant the same reachability
+        // window as tray/menu opens so the shelf does not vanish before the pointer arrives.
+        window.dispatchEvent(new Event(EXPLICIT_OPEN_EVENT))
         useStore.getState().setOpen(next)
         edge.setInteractive(next)
       }

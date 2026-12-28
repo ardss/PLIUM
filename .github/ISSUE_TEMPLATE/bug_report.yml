@@ -5,12 +5,12 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: "Never attach real clipboard history, passwords, tokens or private files. Use synthetic example data."
+      value: "GitHub issues and attachments are public. Use fabricated clipboard entries and sample files only. Before posting, remove usernames, device names, private URLs and local paths from text, logs or screenshots. Do not attach clipboard history, passwords, tokens or private files. Report security issues as directed in SECURITY.md."
   - type: input
     id: version
     attributes:
       label: PLIUM version and Windows version
-      placeholder: "0.4.0-plium.9 / Windows 11 24H2"
+      placeholder: "1.0.1 / Windows 11 24H2"
     validations:
       required: true
   - type: dropdown

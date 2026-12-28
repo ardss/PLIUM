@@ -20,7 +20,7 @@ import { runtime } from './config'
 import { PATHS } from '../store/paths'
 import { TRANSLATIONS, en } from '../../src/i18n/translations'
 import { mainT, resolveLang } from './i18n'
-import { computeStickBounds, samePhysicalWorkArea } from './geometry'
+import { classifySavedDisplay, computeStickBounds, samePhysicalWorkArea } from './geometry'
 import { isSafeExternalUrl } from './externalUrl'
 import { WorkAreaCache } from './workAreaCache'
 import { probeSeamAware, isNearProximity, type SeamTickState } from './stickProbe'
@@ -129,7 +129,6 @@ export let previewActive = false
 export let currentHotZoneWidth = 3
 export let currentStickDisplayId: number | undefined
 
-let staleIdConsecutiveCount = 0
 
 /**
  * Stick-display work area cache (versioned, last-known-good).
@@ -693,90 +692,30 @@ function getStickGeometry(): { x: number; y: number; width: number; height: numb
 
   const resolved = result.resolvedDisplay
 
-  // ── Self-heal: persist fresh geometry whenever the resolved display differs ──
-  // This covers two scenarios:
-  //   A) Cross-reboot: OS re-assigned a new numeric ID to the same physical monitor.
-  //      We matched via Tier-2 fuzzy bounds — now save the new ID so future same-
-  //      session lookups hit Tier-1 instantly.
-  //   B) Display disconnected: Tier-4 fell back to primary — clear stale persisted
-  //      display so the app stays fully usable and the UI shows primary as active.
-  const idChanged = settings.stickDisplayId !== undefined && settings.stickDisplayId !== resolved.id
-  const idWasStale = settings.stickDisplayId !== undefined && !allDisplays.some(d => d.id === settings.stickDisplayId)
-
-  if (idWasStale) {
-    // Fix 3: Consecutive-stale-reads guard.
-    //
-    // When a TV mirror is active, Windows briefly removes and re-adds display IDs
-    // during EDID renegotiation. This makes idWasStale=true for a single call even
-    // though the user's chosen monitor is still physically connected.
-    //
-    // Before this fix: the very first stale read immediately wrote stickDisplayId=undefined
-    // to disk, permanently wiping the user's monitor choice.
-    //
-    // After this fix: we require the ID to be absent in 2 CONSECUTIVE calls before
-    // treating it as genuinely gone. With the 600ms debounce on display events, two
-    // consecutive stale reads means the display has been absent for >600ms — a real
-    // disconnection, not a transient OS reconfiguration.
-    staleIdConsecutiveCount++
-    const STALE_THRESHOLD = 2
-    if (staleIdConsecutiveCount < STALE_THRESHOLD) {
-      console.log(`[Main] Display ${settings.stickDisplayId} temporarily absent (count=${staleIdConsecutiveCount}/${STALE_THRESHOLD}) — holding preference, will re-evaluate.`)
-      // Don't wipe settings yet — just reposition using what was resolved (likely Tier-2 or Tier-4)
-    } else {
-      staleIdConsecutiveCount = 0
-      // The old ID no longer exists in this session (disconnected or reboot rename).
-      // Check whether we recovered via Tier-2 or fell all the way to primary.
-      const recoveredViaBounds = settings.stickDisplayWorkArea !== undefined && resolved.id !== primaryDisplay.id
-      if (recoveredViaBounds) {
-        console.log(`[Main] Display ${settings.stickDisplayId} re-matched via geometry to display ${resolved.id} — updating persisted ID.`)
-      } else {
-        console.log(`[Main] Display ${settings.stickDisplayId} disconnected or unrecognised after ${STALE_THRESHOLD} checks. Falling back to display ${resolved.id}.`)
-      }
-      settings = saveSettings({
-        stickDisplayId: recoveredViaBounds ? resolved.id : undefined,
-        stickDisplayWorkArea: recoveredViaBounds ? resolved.workArea : undefined,
-        stickDisplayScaleFactor: recoveredViaBounds ? resolved.scaleFactor : undefined
-      })
-      sendToMainWindow('state:settings', settings)
-      if (!recoveredViaBounds) {
-        // Genuinely fell back — briefly show panel on new location.
-        popUpAndRetract(1500)
-      }
-    }
-  } else {
-    // Reset counter: the saved ID was found this call — monitor is present.
-    staleIdConsecutiveCount = 0
-
-    if (idChanged) {
-      // Shouldn't happen if Tier-1 matched, but guard it anyway.
-      settings = saveSettings({
-        stickDisplayId: resolved.id,
-        stickDisplayWorkArea: resolved.workArea,
-        stickDisplayScaleFactor: resolved.scaleFactor
-      })
-      sendToMainWindow('state:settings', settings)
-    } else if (settings.stickDisplayId !== undefined && (
-      settings.stickDisplayWorkArea === undefined ||
-      settings.stickDisplayScaleFactor === undefined
-    )) {
-      // Upgrade: user had a stickDisplayId saved before this feature was added;
-      // backfill geometry silently so the next reboot can fuzzy-match.
-      saveSettings({
-        stickDisplayWorkArea: resolved.workArea,
-        stickDisplayScaleFactor: resolved.scaleFactor
-      })
-    } else if (settings.stickDisplayId === undefined &&
-      settings.stickDisplayWorkArea !== undefined &&
-      samePhysicalWorkArea(resolved.workArea, settings.stickDisplayWorkArea)) {
-      // Saved geometry matched the physical monitor after Windows changed its
-      // DPI/work-area origin. Record the newly resolved session ID and bounds.
-      settings = saveSettings({
-        stickDisplayId: resolved.id,
-        stickDisplayWorkArea: resolved.workArea,
-        stickDisplayScaleFactor: resolved.scaleFactor
-      })
-      sendToMainWindow('state:settings', settings)
-    }
+  // Persist a new ID only when the SAVED physical monitor was actually recovered.
+  // A transient RDP/WinDisc display or a disconnected monitor is a runtime fallback,
+  // not the user's new preference. Never overwrite the stored choice for that.
+  const selection = classifySavedDisplay(
+    { id: settings.stickDisplayId, workArea: settings.stickDisplayWorkArea },
+    resolved,
+    allDisplays
+  )
+  if (selection === 'recovered') {
+    settings = saveSettings({
+      stickDisplayId: resolved.id,
+      stickDisplayWorkArea: resolved.workArea,
+      stickDisplayScaleFactor: resolved.scaleFactor
+    })
+    sendToMainWindow('state:settings', settings)
+  } else if (selection === 'unavailable') {
+    console.log('[Main] Saved monitor temporarily unavailable; using fallback without changing preference')
+  } else if (settings.stickDisplayId === resolved.id &&
+    (settings.stickDisplayWorkArea === undefined || settings.stickDisplayScaleFactor === undefined)) {
+    // One-time backfill for older profiles without persisted geometry.
+    saveSettings({
+      stickDisplayWorkArea: resolved.workArea,
+      stickDisplayScaleFactor: resolved.scaleFactor
+    })
   }
 
   currentStickDisplayId = resolved.id
@@ -933,71 +872,25 @@ export function createWindow(): BrowserWindow {
     return { action: 'deny' }
   })
 
-  // The collapsed shelf must remain a VISIBLE (but transparent, click-through)
-  // native window: _pollTick deliberately skips fully hidden windows. In some
-  // Windows startup sessions, 'ready-to-show' never arrives for a transparent
-  // BrowserWindow created with show:false. Use did-finish-load as an independent
-  // completion signal, and register BOTH before triggering the load.
+  // Keep the original single navigation. A slow load must never be cancelled
+  // by a wall-clock timer; both Electron completion events can reveal the shelf.
   const startupWindow = mainWindow
-  let startupSurfaceReady = false
-  const revealStartupSurface = (reason: string): void => {
-    if (startupSurfaceReady || runtime.quitting || startupWindow.isDestroyed()) return
-    startupSurfaceReady = true
-    // The screen list can differ between app-ready and renderer-ready, notably
-    // during Windows login and multi-display docking. Resolve again before show.
-    startupWindow.setBounds(getStickGeometry())
+  let revealed = false
+  const reveal = () => {
+    if (revealed || runtime.quitting || startupWindow.isDestroyed()) return
+    revealed = true
     startupWindow.showInactive()
     startupWindow.setAlwaysOnTop(true, 'screen-saver')
     applyNoActivateStyle(startupWindow, true)
-    requestPollBoost(3000)
-    console.log('[Window] Transparent cursor surface ready via ' + reason +
-      '; bounds=' + JSON.stringify(startupWindow.getBounds()))
-
-    // One reconciliation after Windows display enumeration settles. Unlike a
-    // recurring geometry timer, this does not interfere with user interactions.
-    setTimeout(() => {
-      if (runtime.quitting || startupWindow.isDestroyed() || mainWindow !== startupWindow) return
-      const desired = getStickGeometry()
-      const actual = startupWindow.getBounds()
-      if (actual.x !== desired.x || actual.y !== desired.y ||
-          actual.width !== desired.width || actual.height !== desired.height) {
-        startupWindow.setBounds(desired)
-        console.log('[Window] Startup display reconciliation: ' +
-          JSON.stringify(actual) + ' -> ' + JSON.stringify(desired))
-      }
-    }, 1000)
   }
-  startupWindow.once('ready-to-show', () => revealStartupSurface('ready-to-show'))
-  let rendererLoaded = false
-  startupWindow.webContents.once('did-finish-load', () => {
-    rendererLoaded = true
-    revealStartupSurface('did-finish-load')
+  startupWindow.once('ready-to-show', reveal)
+  startupWindow.webContents.once('did-finish-load', reveal)
+  const initialLoad = APP_CONFIG.is.dev && process.env.ELECTRON_RENDERER_URL
+    ? startupWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+    : startupWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  void initialLoad.catch(err => {
+    console.error('[Window] Renderer failed to load:', err)
   })
-
-  const loadRenderer = (attempt: number): void => {
-    if (startupWindow.isDestroyed() || runtime.quitting) return
-    const load = APP_CONFIG.is.dev && process.env.ELECTRON_RENDERER_URL
-      ? startupWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
-      : startupWindow.loadFile(join(__dirname, '../renderer/index.html'))
-    void load.catch(err => {
-      console.error('[Window] Renderer load attempt ' + attempt + ' failed:', err)
-    })
-  }
-
-  // Windows A reproducibly left file:// navigation loading indefinitely on
-  // hidden startup (isLoadingMainFrame=true, URL empty for several minutes).
-  // A one-time stop + reload immediately recovered it in a live experiment.
-  // Retry once only, and only if the FIRST navigation never finished.
-  const startupRetryTimer = setTimeout(() => {
-    if (runtime.quitting || startupWindow.isDestroyed() || rendererLoaded) return
-    console.warn('[Window] Renderer initial navigation stalled; retrying once')
-    startupWindow.webContents.stop()
-    loadRenderer(2)
-  }, 8000)
-  startupWindow.webContents.once('did-finish-load', () => {
-    clearTimeout(startupRetryTimer)
-  })
-  loadRenderer(1)
 
   mainWindow.webContents.on('console-message', ({ message, lineNumber, sourceId }) => {
     console.log(`[Renderer] ${message} (${sourceId}:${lineNumber})`)

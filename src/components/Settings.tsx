@@ -300,7 +300,7 @@ export function Settings({
   const handleStartDownload = () => useStore.getState().startManualDownload()
 
   const isManualDownloading = checkState.status === 'downloading'
-  const isDownloading = isManualDownloading || (!updateDownloaded && !!updateInfo?.hasUpdate && (updateMode === 'auto' || !!updateInfo?.downloadProgress))
+  const isDownloading = checkState.status !== 'error' && (isManualDownloading || (!updateDownloaded && !!updateInfo?.hasUpdate && (updateMode === 'auto' || !!updateInfo?.downloadProgress)))
   // Update waiting for a user decision (Notify mode prompt or available check).
   const hasBackgroundUpdate = !updateDownloaded && !isDownloading && (!!updateInfo?.hasUpdate || checkState.status === 'available')
   const downloadPercent = updateInfo?.downloadProgress?.percent ?? 0

@@ -44,6 +44,8 @@ Verified before publishing `v1.0.1`: 94 test files / 986 tests, TypeScript, Elec
 
 See the [current release gates and risk register](docs/RELEASE-STATUS.md). **Do not use upstream Edge-Drop installers to update PLIUM.**
 
+Local 1.0.2-beta.1 is not a public release. See [current candidate status](docs/RELEASE-STATUS.md).
+
 ## Build from source
 
 Requires Windows x64, Node.js 22+ and npm.

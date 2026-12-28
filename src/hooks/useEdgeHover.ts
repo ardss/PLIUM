@@ -27,7 +27,6 @@ import { useEffect, useRef } from 'react'
 import { edge } from '../lib/edge'
 import { useStore } from '../store/appStore'
 import { normalizeHoverOpenDelay, dockBladeHeight } from '../../shared/types'
-import { DOCK_MOTION } from '../lib/dockMotion'
 import { DRAG_CATCH_DWELL_MS, edgeDragPull, inEdgeDragCatch, setEdgeDragPull, type EdgeDragLane } from '../lib/edgeDrag'
 
 const TRIGGER_PX = 3    // leftmost px that count as "the edge"
@@ -62,18 +61,11 @@ function dwellMsFor(state: { settings: { hoverOpenDelay?: number } }): number {
   return DWELL_MS + normalizeHoverOpenDelay(state.settings.hoverOpenDelay)
 }
 
-/** When settings.dockRows last changed — while the blade height tween runs
- *  (and the window catches up), a cursor parked on the old handle position is
- *  briefly outside the new blade; keep the shelf open through it. */
-let _dockRowsChangedAt = 0
-const DOCK_ROWS_GRACE_MS = DOCK_MOTION.durationMs + 1180
-
 export const PANEL_LEAVE_EVENT = 'panel:leave'
 export const PANEL_ENTER_EVENT = 'panel:enter'
 /** Explicit tray/menu reveal needs time to reach the edge from the taskbar. */
 export const EXPLICIT_OPEN_EVENT = 'panel:explicit-open'
 export const EXPLICIT_OPEN_GRACE_MS = 5000
-export const remainingExplicitOpenGrace = (until: number, now: number) => Math.max(0, until - now)
 
 // How long to keep the panel alive after the user explicitly closes the preview
 // via the X button. This prevents the jarring simultaneous collapse of both
@@ -274,9 +266,6 @@ export function useEdgeHover(): void {
       ) {
         recompute()
       }
-      if (state.settings.dockRows !== prevState.settings.dockRows) {
-        _dockRowsChangedAt = Date.now()
-      }
     })
     return () => {
       window.removeEventListener('resize', recompute)
@@ -363,7 +352,7 @@ export function useEdgeHover(): void {
       if (menuStayLeft > 0) effectiveDelay = Math.max(effectiveDelay, menuStayLeft)
       // Tray/Menu opens the shelf while the pointer is far away (often bottom-right).
       // Without this, cursor polling closes it in 250ms before the user can reach it.
-      effectiveDelay = Math.max(effectiveDelay, remainingExplicitOpenGrace(explicitOpenUntil, Date.now()))
+      effectiveDelay = Math.max(effectiveDelay, Math.max(0, explicitOpenUntil - Date.now()))
 
       graceTimer = window.setTimeout(closePanel, effectiveDelay)
     }
@@ -456,7 +445,6 @@ export function useEdgeHover(): void {
       if (state.cardMenu && cardMenuHolds(state.cardMenu, state.cardMenuRect, cursorInWindow(state, lastClient.current))) return true
       const timeSincePositionChange = state.sliderReleasedTime > 0 ? Date.now() - state.sliderReleasedTime : Infinity
       if (timeSincePositionChange < 1750) return true
-      if (Date.now() - _dockRowsChangedAt < DOCK_ROWS_GRACE_MS) return true
 
       const { x, y } = lastClient.current
       if (x < -BUFFER_PX || y < 0) return true // unknown — be conservative, don't close
@@ -636,12 +624,6 @@ export function useEdgeHover(): void {
 
           if (!state.open) return
           if (state.edgeHintActive) state.setEdgeHintActive(false)
-          // Row-count tween in flight: the blade is mid-height; hold.
-          if (Date.now() - _dockRowsChangedAt < DOCK_ROWS_GRACE_MS) {
-            cancelClose()
-            return
-          }
-
           const now = Date.now()
           if (now - lastSetInteractiveRef.current > 2000) {
             lastSetInteractiveRef.current = now

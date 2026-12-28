@@ -1,6 +1,50 @@
 # PLIUM（叠间）发行验收状态
 
-更新日期：2026-11-19。**本文件的 PASS 只代表对应证据与代码快照，不自动推断更新后也通过。** 所有用户历史资料、备份和剪贴板内容不得上传公共仓库。
+更新日期：2026-11-21。**以下“历史验收”仅代表当时对应代码与安装包，不适用于新的精简分支。** 用户历史资料、备份与剪贴板内容不得上传公共仓库。
+
+
+## 2026-12-28 — Current local candidate (not published)
+
+- Public release remains v1.0.1; local candidate is 1.0.2-beta.1, source SHA 66989c30d86701040b5c0fa9582f886e6860f765.
+- Exact installer SHA-256 62BF5637961437D7CFC084D764335CB26B12DF5886BFCA1F8D48526B87E52466, 136193234 bytes.
+- 75 test files / 850 tests, typecheck, Electron-Vite and stable NSIS build, full dependency audit (0 reported), license review (25 packages), installer and official update-feed metadata validation passed.
+- Two fresh synthetic Electron profiles each persisted 600002 characters, were force-killed before Local State existed, and recovered exact hashes and lengths in separate cold processes. This is native store verification, not installed-app or drag-out acceptance.
+- Actual interactive install/upgrade, rollback, native text/image/file drag, clear and cold login need a separate authorized interactive Windows session without clipboard sharing.
+- Installer is unsigned; metadata checks do not establish signed update integrity. End-to-end update security and interactive install gates remain.
+- Local website source is under website/; it is not deployed and links only to the public release.
+## Local branch consolidation (2026-12-16)
+
+The active checkout uses local `main` as the only ongoing development branch.
+It includes the verified development lineage and stays separate from the
+published state: `origin/main` and release tags were not changed. Local
+consolidation is not release approval; packaging audit and Windows candidate
+acceptance still gate shipment.
+
+Old feature and audit refs were verified in a private local Git bundle before
+retirement. The current code retains two-state dock sizing, prior slider
+position and keyboard navigation, start/end scrolling, and native plain-text
+drag with its card ghost. The old experimental preview/Codex capture harness,
+standalone animation timing variants and pre-fork histories were not merged
+back into the current runtime.
+
+## 2026-12-16 — Local development handoff (not a release)
+
+- Canonical checkout: the active-project directory named `PLIUM`. The retired temporary worktree and the discontinued `clipvault` repository are not development locations.
+- Unpackaged profiles and Chromium sessions are isolated from installed PLIUM. Runtime updater and compatible build-tool dependency fixes are included.
+- Canonical Node and web type checks passed; 74 test files / 844 tests passed. Isolated source build, runtime licenses and production audit passed. No new installer or Windows UI/upgrade proof for this candidate.
+- Local `main` and its remote-tracking baseline remain at `8ef654b`, the published v1.0.1 line. Toolchain audit remains a release blocker; do not publish from the development branch until the packaging chain is remediated and the same candidate passes Windows UI/data verification.
+
+## 当前状态（2026-11-21）
+
+- **Windows A 已安装：** PLIUM `1.0.2-beta.1`，原有用户数据格式 `items.json v3 / win-dpapi-v1`。本次减法未替换它，也没有修改用户设置或自动更新渠道。
+- **Windows B 源码候选：** `refactor/plium-minimal-runtime-20261121`，源自 `24e4e17`，追加删除无依据的源码字符串测试和修正安装脚本，尚未合并或推送。
+- **设计决定：** 用户认为“补丁越加越多、加了再撤”的开发模式不合理，要求恢复上游稳定路径、禁止未经证实的防御和无效测试。具体执行规则见仓库根目录 `AGENTS.md`。
+- **验收边界：** B 的类型检查、自动测试与构建只能说明源码有基本构建能力；A 上真实冷启动、鼠标触顶、折叠、托盘、快捷键、拖拽和数据恢复仍需用同一冻结候选验证。**不能因为没有编译错误就发布。**
+- **2026-11-21 追加实证修复：** 经失败用例确认：启动后 3 秒内把更新模式改为关闭仍会触发旧启动检查；手动更新下载异常或缺少更新源时被吞掉，导致界面可能一直停留下载中。本地候选改为使用同一个可取消的更新检查计时器，并将下载错误传回渲染端、恢复错误状态。只变动原有更新路径，不添加全局恢复/重启机制。尚未实机验收。
+- **2026-11-21 残余 5 组复核收敛：** 启动只保留单次导航、一次显示回调（`ready-to-show` / `did-finish-load` 二选一先触发），删除显示时重复 `setBounds`。显示器偏好修复：临时 RDP 虚拟屏/拔屏只做内存回退，**不会抹掉用户已选择的物理屏偏好**；真正识别回已保存物理屏后才更新会话 ID，删除“2 次找不到即重写设置”的计数逻辑。显式呼出 5 秒触达保护保留，因原先托盘到面板会在 250ms 内自动收起；删掉不必要的包装函数。原生缩窗 500ms 保留，因 CSS 1/3 行收缩动画需要先完成再缩原生窗口，否则被裁切。更新器保留来源校验、三档模式、单一定时器；简化异步检查的重复错误捕获和下载错误传播。**这些属于代码审查/模拟结果，未在 Windows A 桌面验收。**
+- **发版状态：** 没有新的 PLIUM Release，旧的 `v1.0.1` 仍是之前已公开的正式版；本次源码精简及修复未构成新公开版本。
+
+## 历史决策与验收记录（保留原证据）
 
 ## 决策与范围
 
@@ -21,14 +65,14 @@
 | 打包内更新通道 | `app-update.yml` = `github` `ardss` `PLIUM` |
 | 自动化 | 94 文件 / 986 测试通过；生产依赖审计 0；运行时许可证审计 25 包通过（2 个 MPL-2.0 已披露） |
 
-Windows A（`DESKTOP-CD2C03F`）`1.0.0` → `1.0.1` 实装，使用 `scripts/release/install-local.ps1`：
+Windows A `1.0.0` → `1.0.1` 实装，使用 `scripts/release/install-local.ps1`：
 
 | 门禁 | 结果 | 证据 |
 |---|---|---|
 | 安装包 SHA-256 校验 | **PASS** | `AAA2F11E…` 命中期望值 |
 | 静默安装 | **PASS** | NSIS `/S` 退出码 0，版本 `1.0.0` → `1.0.1` |
-| 装前资料快照 | **PASS** | `C:\Users\13397\AppData\Local\PLIUM\upgrades\20261119-155601` |
-| 历史逐字节保全 | **PASS** | `items.json` SHA `5E39A16C…` 装前与装后完全一致 |
+| 装前资料快照 | **PASS** | `%LOCALAPPDATA%\PLIUM\upgrades\<timestamp>` |
+| 历史逐字节保全 | **PASS** | `items.json` SHA-256 装前与装后完全一致 |
 | 关联文件保全 | **PASS** | `payloads` 56 / `images` 60 |
 | 单主实例 | **PASS（手动复跑）** | 脚本内首启因执行环境注入 `ELECTRON_RUN_AS_NODE=1` 被当作纯 Node 而失败；清变量后由 explorer 启动：1 main + gpu + renderer，无重复。已修复脚本，见 `ca48d04` |
 | 更新通道 | **PASS** | 安装目录内 `resources/app-update.yml` = `github ardss/PLIUM` |
@@ -56,7 +100,7 @@ Windows A（`DESKTOP-CD2C03F`）`1.0.0` → `1.0.1` 实装，使用 `scripts/rel
 | 解包主程序 SHA-256 | `90CBBBF6274BC47D1C26CF781BFDF31A7102C923A8BAE5FA9057BF92D069ABF0` |
 | 签名 | `NotSigned`（用户已接受，见决策） |
 
-Windows A 执行结果（`DESKTOP-CD2C03F`，Session 1，双显示器）：
+Windows A 执行结果（双显示器）：
 
 | 门禁 | 结果 | 证据 |
 |---|---|---|

@@ -31,5 +31,3 @@ export function chevronPoints(degrees: number): string {
 export function chevronStroke(barHeight: number): number {
   return Math.round((barHeight * 24) / 16 * 10) / 10
 }
-
-export const easingWaapi = (): string => DOCK_MOTION.easing

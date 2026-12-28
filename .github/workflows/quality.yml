@@ -11,7 +11,7 @@ on:
         description: Force Windows installer build even for docs-only changes
         type: boolean
         required: false
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -32,20 +32,6 @@ jobs:
           node-version: '22'
           cache: npm
           registry-url: https://registry.npmjs.org
-      - name: Determine if Windows packaging is required
-        id: impact
-        shell: pwsh
-        run: |
-          # Compare against the first parent of either a PR merge or main push.
-          $changed = @(git diff --name-only 'HEAD^1' 'HEAD')
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot determine changed files' }
-          $runtime = @($changed | Where-Object {
-            $_ -notmatch '^(README\.md$|docs/|\.github/|tests/|PLIUM-PREVIEW\.md$|SECURITY\.md$|UPSTREAM-HISTORY\.md$|PRIVACY\.md$|CODE_OF_CONDUCT\.md$|CODE-SIGNING-POLICY\.md$|NOTICE$|THIRD-PARTY-NOTICES\.md$)'
-          })
-          $force = '${{ github.event_name }}' -eq 'workflow_dispatch' -and '${{ inputs.package }}' -eq 'true'
-          $required = if ($force -or $runtime.Count -gt 0) { 'true' } else { 'false' }
-          "package=$required" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          Write-Host "Windows packaging required: $required (runtime files: $($runtime.Count))"
       - name: Install dependencies from lockfile
         # PLIUM's postinstall runs install-electron regardless of skip env vars.
         # Tests and the dependency audit do not need Electron's 130 MB binary.
@@ -63,14 +49,15 @@ jobs:
         run: npm run typecheck
       - name: Unit and integration tests
         run: npx vitest run --maxWorkers=2 --reporter=dot
+      - name: Synthetic upgrade profile manifest
+        shell: pwsh
+        run: ./scripts/release/test-profile-manifest.ps1
       - name: Dependency security (production gate and reviewed build tooling)
         run: node scripts/audit-dependencies.mjs
       - name: Runtime license compliance
         run: node scripts/audit-licenses.mjs
-      - name: Update channel is PLIUM-owned and packaged correctly
-        run: npx vitest run tests/updateChannel.test.ts tests/storeUpdater.test.ts tests/pliumUpdateUI.test.ts --reporter=dot
-      - name: Build unsigned Windows installer (CI validation only)
-        if: steps.impact.outputs.package == 'true'
+      - name: Build unsigned Windows installer (manual frozen candidate only)
+        if: github.event_name == 'workflow_dispatch' && inputs.package == true
         env:
           # Electron ZIP and electron-builder NSIS tools use separate verified mirrors.
           ELECTRON_MIRROR: https://mirrors.huaweicloud.com/electron/

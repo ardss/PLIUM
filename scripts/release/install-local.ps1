@@ -15,8 +15,8 @@
 
   Steps:
     1. Validate the installer (existence, SHA-256).
-    2. Stop PLIUM and wait for the process tree to exit.
-    3. Snapshot the user profile (history index, payloads, images, preferences).
+    2. Refuse to install while PLIUM is running (no forced termination).
+    3. Snapshot the closed user profile (history index, payloads, images, preferences).
     4. Run the NSIS installer silently.
     5. Verify the installed EXE version and hash, and that the history index is
        byte-identical to the pre-install snapshot.
@@ -27,7 +27,7 @@
   Full path to PLIUM-Setup-<version>.exe.
 
 .PARAMETER ExpectedSha256
-  Expected SHA-256 of the installer. Strongly recommended; the script fails on
+  Required SHA-256 from trusted release metadata. The script fails on
   mismatch instead of installing an unverified package.
 
 .PARAMETER BackupRoot
@@ -43,12 +43,13 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)][string]$Installer,
-  [string]$ExpectedSha256,
+  [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ExpectedSha256,
   [string]$BackupRoot = (Join-Path $env:LOCALAPPDATA 'PLIUM\upgrades'),
   [switch]$NoRestart
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'profile-manifest.ps1')
 
 $installDir = Join-Path $env:LOCALAPPDATA 'Programs\PLIUM'
 $installedExe = Join-Path $installDir 'PLIUM.exe'
@@ -60,11 +61,10 @@ $result = [ordered]@{
   previousVersion = $null
   installedVersion = $null
   backupPath = $null
-  historyIndexBefore = $null
-  historyIndexAfter = $null
   historyPreserved = $null
   mainInstances = $null
   status = 'failed'
+  uiVerified = $false
   error = $null
 }
 
@@ -87,11 +87,8 @@ try {
   Write-Step 'Hashing installer'
   $actualHash = (Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash
   $result.installerSha256 = $actualHash
-  if ($ExpectedSha256 -and ($actualHash -ne $ExpectedSha256.ToUpper())) {
+  if ($actualHash -ne $ExpectedSha256.ToUpperInvariant()) {
     throw "SHA-256 mismatch: expected $ExpectedSha256, got $actualHash"
-  }
-  if (-not $ExpectedSha256) {
-    Write-Warning "No -ExpectedSha256 supplied. Proceeding with $actualHash"
   }
 
   if (Test-Path -LiteralPath $installedExe) {
@@ -99,46 +96,45 @@ try {
     Write-Step "Currently installed: $($result.previousVersion)"
   }
 
-  # ── 2. Stop the running app ────────────────────────────────────────────────
+  # ── 2. Do not terminate a process with unflushed clipboard history ───
   $running = @(Get-Process -Name PLIUM -ErrorAction SilentlyContinue)
   if ($running.Count -gt 0) {
-    Write-Step "Stopping $($running.Count) PLIUM processes"
-    & taskkill.exe /F /IM PLIUM.exe | Out-Null
-    $deadline = (Get-Date).AddSeconds(20)
-    while ((Get-Date) -lt $deadline) {
-      if (@(Get-Process -Name PLIUM -ErrorAction SilentlyContinue).Count -eq 0) { break }
-      Start-Sleep -Milliseconds 250
-    }
-    if (@(Get-Process -Name PLIUM -ErrorAction SilentlyContinue).Count -gt 0) {
-      throw 'PLIUM did not exit; aborting before any profile work'
-    }
+    throw 'PLIUM is still running. Exit normally from the tray, then retry. Nothing was stopped or installed.'
   }
 
   # ── 3. Snapshot the user profile ───────────────────────────────────────────
+  $profileFull = [IO.Path]::GetFullPath($profileDir).TrimEnd('\')
+  $backupFull = [IO.Path]::GetFullPath($BackupRoot).TrimEnd('\')
+  if ($backupFull -ieq $profileFull -or $backupFull.StartsWith($profileFull + '\', [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Backup destination cannot be in the profile directory.'
+  }
   $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-  $backupPath = Join-Path $BackupRoot $stamp
+  $backupPath = Join-Path $BackupRoot ($stamp + '-' + [Guid]::NewGuid())
   $result.backupPath = $backupPath
   New-Item -ItemType Directory -Path $backupPath -Force | Out-Null
 
+  $before = Get-PLIUMProfileManifest $profileDir
   if (Test-Path -LiteralPath $profileDir) {
     Write-Step "Backing up profile to $backupPath"
     # /E recursive, /NFL /NDL quiet, /R:1 /W:1 no long retries on locked files.
-    & robocopy.exe $profileDir $backupPath /E /NFL /NDL /R:1 /W:1 | Out-Null
+    & robocopy.exe $profileDir $backupPath /E /XJ /NFL /NDL /R:1 /W:1 | Out-Null
     $robocopyExit = $LASTEXITCODE
     if ($robocopyExit -ge 8) { throw "robocopy failed with exit code $robocopyExit" }
 
-    $indexPath = Join-Path $profileDir 'items.json'
-    if (Test-Path -LiteralPath $indexPath) {
-      $result.historyIndexBefore = (Get-FileHash -LiteralPath $indexPath -Algorithm SHA256).Hash
-    }
+    Assert-PLIUMProfileManifest $before (Get-PLIUMProfileManifest $backupPath)
   }
   else {
     Write-Warning "No user profile at $profileDir (fresh install)"
   }
 
   # ── 4. Install ─────────────────────────────────────────────────────────────
+  if (@(Get-Process -Name PLIUM -ErrorAction SilentlyContinue).Count -gt 0) {
+    throw 'PLIUM restarted during backup. No installer was launched.'
+  }
+  Assert-PLIUMProfileManifest $before (Get-PLIUMProfileManifest $profileDir)
+  if ((Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash -ne $actualHash) { throw 'Installer changed after verification.' }
   Write-Step 'Running NSIS installer silently'
-  $proc = Start-Process -FilePath $Installer -ArgumentList '/S' -Wait -PassThru
+  $proc = Start-Process -FilePath $Installer -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
   if ($proc.ExitCode -ne 0) {
     throw "Installer exited with code $($proc.ExitCode)"
   }
@@ -148,21 +144,14 @@ try {
     throw "Installed executable missing after install: $installedExe"
   }
   $result.installedVersion = (Get-Item -LiteralPath $installedExe).VersionInfo.FileVersion
+  $installerName = [IO.Path]::GetFileName($Installer)
+  if ($installerName -match '^PLIUM-Setup-(.+)\.exe$' -and $result.installedVersion -ne $Matches[1]) {
+    throw "Installed version $($result.installedVersion) does not match installer $installerName"
+  }
   Write-Step "Installed version: $($result.installedVersion)"
 
-  if ($result.historyIndexBefore) {
-    $indexPath = Join-Path $profileDir 'items.json'
-    if (-not (Test-Path -LiteralPath $indexPath)) {
-      throw 'items.json disappeared during the upgrade'
-    }
-    $result.historyIndexAfter = (Get-FileHash -LiteralPath $indexPath -Algorithm SHA256).Hash
-    # The installer must not touch user data. Identical hashes prove the history
-    # was carried across byte for byte; nothing has been decrypted to check it.
-    $result.historyPreserved = ($result.historyIndexAfter -eq $result.historyIndexBefore)
-    if (-not $result.historyPreserved) {
-      throw 'items.json changed during install — user history may have been rewritten'
-    }
-  }
+  Assert-PLIUMProfileManifest $before (Get-PLIUMProfileManifest $profileDir)
+  $result.historyPreserved = $true
 
   # ── 6. Restart and confirm a single main instance ──────────────────────────
   if (-not $NoRestart) {
@@ -174,7 +163,7 @@ try {
       Remove-Item Env:\ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
     }
     Write-Step 'Starting PLIUM hidden'
-    Start-Process -FilePath $installedExe -ArgumentList '--hidden'
+    Start-Process -FilePath $installedExe -ArgumentList '--hidden' -WindowStyle Hidden
     Start-Sleep -Seconds 12
     $result.mainInstances = (Get-MainProcesses).Count
     if ($result.mainInstances -ne 1) {
@@ -182,7 +171,7 @@ try {
     }
   }
 
-  $result.status = 'success'
+  $result.status = 'installed'
 }
 catch {
   $result.error = $_.Exception.Message
@@ -203,5 +192,5 @@ finally {
   }
 }
 
-if ($result.status -ne 'success') { exit 1 }
-Write-Host "SUCCESS: PLIUM $($result.installedVersion) installed; history preserved = $($result.historyPreserved)"
+if ($result.status -ne 'installed') { exit 1 }
+Write-Host "INSTALLED: PLIUM $($result.installedVersion); profile files preserved = $($result.historyPreserved). UI interaction remains UNVERIFIED."

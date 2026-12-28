@@ -129,6 +129,29 @@ describe('update feed approval', () => {
     expect(updater.getUpdateChannelError()).toContain('Deepender25/Edge-Drop')
   })
 
+  it.each([
+    ['upstream feed', UPSTREAM_FEED, true],
+    ['missing feed', null, true],
+    ['unpackaged build', PLIUM_FEED, false]
+  ] as const)('does not restore network access via mode changes: %s', async (_case, feed, packed) => {
+    writeFeed(feed)
+    state.isPackaged = packed
+    state.mode = 'off'
+    vi.useFakeTimers()
+    try {
+      const updater = await loadUpdater()
+      updater.initAutoUpdater()
+      state.mode = 'auto'
+      updater.syncAutoUpdaterState()
+      updater.triggerBackgroundCheck()
+      vi.advanceTimersByTime(10_000)
+      expect(state.checkForUpdates).not.toHaveBeenCalled()
+      expect(state.netRequest).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('refuses a build with no feed file at all', async () => {
     const updater = await loadUpdater()
     const result = await updater.checkForUpdatesManual()

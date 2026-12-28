@@ -171,7 +171,7 @@ export function quitAndInstallUpdate(): void {
 
 /** Re-apply the mode after the user changes it in Settings. */
 export function syncAutoUpdaterState(): void {
-  if (isStoreBuild()) return
+  if (!updaterUsable()) return
   const updater = getAutoUpdater()
   if (!updater) return
   let mode: UpdateMode
@@ -195,6 +195,7 @@ export function triggerBackgroundCheck(delayMs = 3000): void {
     clearTimeout(_backgroundTimer)
     _backgroundTimer = null
   }
+  if (!updaterUsable()) return
   let mode: UpdateMode
   try {
     mode = resolveUpdateMode(getSettings())

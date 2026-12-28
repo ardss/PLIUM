@@ -51,7 +51,9 @@ jobs:
         run: npx vitest run --maxWorkers=2 --reporter=dot
       - name: Synthetic upgrade profile manifest
         shell: pwsh
-        run: ./scripts/release/test-profile-manifest.ps1
+        # The fixture intentionally runs failing child commands; a separate
+        # PowerShell process reports the test script result, not the last child.
+        run: pwsh -NoProfile -NonInteractive -File ./scripts/release/test-profile-manifest.ps1
       - name: Dependency security (production gate and reviewed build tooling)
         run: node scripts/audit-dependencies.mjs
       - name: Runtime license compliance

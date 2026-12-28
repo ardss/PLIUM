@@ -5,13 +5,15 @@
 
 ## 2026-12-28 — Current local candidate (not published)
 
-- Public release remains v1.0.1; local candidate is 1.0.2-beta.1, frozen build source SHA d58846b9650a40b3b3160131c7e5d82dca3faa6b. Subsequent documentation-only corrections do not change the packaged runtime. The prior candidate 66989c3 is superseded.
-- Exact installer SHA-256 E16087E5C41A5C4F749E19C7DAB21B7CFD19A6557B52820893B1577B46716FDC, 136276214 bytes. Independent clean source archive build; packed app.asar SHA-256 7D8CADCC9D4E7281B80675E859BE47E293A4EB75A798857DCA72716D23277E03 (byte-identical to the earlier candidate).
-- 75 test files / 850 tests, typecheck, Electron-Vite and stable NSIS build, full dependency audit (0 reported), license review (25 packages), installer and official update-feed metadata validation passed.
-- Two fresh synthetic Electron profiles each persisted 600002 characters, were force-killed before Local State existed, and recovered exact hashes and lengths in separate cold processes. This is native store verification, not installed-app or drag-out acceptance.
-- Actual interactive install/upgrade, rollback, native text/image/file drag, clear and cold login need a separate authorized interactive Windows session without clipboard sharing. No such session was available; the installed daily-use application and its data were not touched. These gates are NOT VERIFIED, not passed.
-- Installer is unsigned; metadata checks do not establish signed update integrity. End-to-end update security and interactive install gates remain.
-- Local website source is under website/; local browser rendering passed at 360px and 1440px. It is not deployed and links only to the public release. The owner must confirm a publishing host/domain; canonical URL and sitemap require that host.
+- Public release remains v1.0.1; local candidate is 1.0.2-beta.1. Frozen build SHA `d4ad526ebf1902344c18641a0d82e03922f6ed4a`. Subsequent documentation and CI-only corrections do not change packaged runtime. Earlier candidates `66989c3` and `d58846b` are superseded.
+- Exact installer SHA-256 `8A8E87690DBCD7D45CDDA7009242F2176016CECABA4BA1C8CA93728CAFAB1FC0`, 136276197 bytes. Packaged app.asar SHA-256 `D3426D32BC380E678441A7C042BCF46D837C02A70E848D99A2671A430A97DAF6`.
+- 75 test files / 853 tests, typecheck, Electron-Vite, stable NSIS build and archive integrity, full official dependency audit (0 reported), runtime license review (25 packages), installer/update metadata and synthetic profile manifest/checksum refusal passed.
+- Fixed a demonstrated updater trust-boundary regression: settings changes previously scheduled checks for upstream/missing feeds and unpackaged builds even though startup refused them. The three new regression tests failed before the fix and passed after; all 15 updater tests passed. Feed/metadata verification does NOT establish independently signed publisher integrity or installed update acceptance.
+- Two fresh isolated source-store Electron profiles at this frozen source each persisted 600002 synthetic characters, v3 win-dpapi-v1 with one sidecar, were force-killed before Local State existed, and recovered exact hashes and lengths in separate cold processes. This is native store verification, not installed-app or drag-out acceptance.
+- Actual interactive install/upgrade, rollback, native text/image/file drag, clear, tray/edge/Alt+C and cold login need a separate authorized interactive Windows session without clipboard sharing. No such session was available; the installed daily-use application and its data were not touched. These gates are NOT VERIFIED, not passed. The profile installer refuses if any PLIUM process is running; this guard was not bypassed.
+- Installer is unsigned. Public release requires explicit approval after the remaining same-artifact gates.
+- Local website source is under website/; final local browser rendering passed at 360px and 1440px, no broken local links/assets. It is not deployed and links only to the public release. The owner must confirm a publishing host/domain; canonical URL and sitemap require that host.
+
 ## Local branch consolidation (2026-12-16)
 
 The active checkout uses local `main` as the only ongoing development branch.

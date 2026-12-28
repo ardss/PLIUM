@@ -1,17 +1,17 @@
 # PLIUM（叠间）发行验收状态
 
-更新日期：2026-11-21。**以下“历史验收”仅代表当时对应代码与安装包，不适用于新的精简分支。** 用户历史资料、备份与剪贴板内容不得上传公共仓库。
+更新日期：2026-12-28。**以下“历史验收”仅代表当时对应代码与安装包，不适用于新的精简分支。** 用户历史资料、备份与剪贴板内容不得上传公共仓库。
 
 
 ## 2026-12-28 — Current local candidate (not published)
 
-- Public release remains v1.0.1; local candidate is 1.0.2-beta.1, source SHA 66989c30d86701040b5c0fa9582f886e6860f765.
-- Exact installer SHA-256 62BF5637961437D7CFC084D764335CB26B12DF5886BFCA1F8D48526B87E52466, 136193234 bytes.
+- Public release remains v1.0.1; local candidate is 1.0.2-beta.1, frozen build source SHA d58846b9650a40b3b3160131c7e5d82dca3faa6b. Subsequent documentation-only corrections do not change the packaged runtime. The prior candidate 66989c3 is superseded.
+- Exact installer SHA-256 E16087E5C41A5C4F749E19C7DAB21B7CFD19A6557B52820893B1577B46716FDC, 136276214 bytes. Independent clean source archive build; packed app.asar SHA-256 7D8CADCC9D4E7281B80675E859BE47E293A4EB75A798857DCA72716D23277E03 (byte-identical to the earlier candidate).
 - 75 test files / 850 tests, typecheck, Electron-Vite and stable NSIS build, full dependency audit (0 reported), license review (25 packages), installer and official update-feed metadata validation passed.
 - Two fresh synthetic Electron profiles each persisted 600002 characters, were force-killed before Local State existed, and recovered exact hashes and lengths in separate cold processes. This is native store verification, not installed-app or drag-out acceptance.
-- Actual interactive install/upgrade, rollback, native text/image/file drag, clear and cold login need a separate authorized interactive Windows session without clipboard sharing.
+- Actual interactive install/upgrade, rollback, native text/image/file drag, clear and cold login need a separate authorized interactive Windows session without clipboard sharing. No such session was available; the installed daily-use application and its data were not touched. These gates are NOT VERIFIED, not passed.
 - Installer is unsigned; metadata checks do not establish signed update integrity. End-to-end update security and interactive install gates remain.
-- Local website source is under website/; it is not deployed and links only to the public release.
+- Local website source is under website/; local browser rendering passed at 360px and 1440px. It is not deployed and links only to the public release. The owner must confirm a publishing host/domain; canonical URL and sitemap require that host.
 ## Local branch consolidation (2026-12-16)
 
 The active checkout uses local `main` as the only ongoing development branch.
@@ -27,14 +27,14 @@ drag with its card ghost. The old experimental preview/Codex capture harness,
 standalone animation timing variants and pre-fork histories were not merged
 back into the current runtime.
 
-## 2026-12-16 — Local development handoff (not a release)
+## Historical: 2026-12-16 local development handoff (superseded)
 
 - Canonical checkout: the active-project directory named `PLIUM`. The retired temporary worktree and the discontinued `clipvault` repository are not development locations.
 - Unpackaged profiles and Chromium sessions are isolated from installed PLIUM. Runtime updater and compatible build-tool dependency fixes are included.
 - Canonical Node and web type checks passed; 74 test files / 844 tests passed. Isolated source build, runtime licenses and production audit passed. No new installer or Windows UI/upgrade proof for this candidate.
 - Local `main` and its remote-tracking baseline remain at `8ef654b`, the published v1.0.1 line. Toolchain audit remains a release blocker; do not publish from the development branch until the packaging chain is remediated and the same candidate passes Windows UI/data verification.
 
-## 当前状态（2026-11-21）
+## 历史状态（2026-11-21，已由当前候选取代）
 
 - **Windows A 已安装：** PLIUM `1.0.2-beta.1`，原有用户数据格式 `items.json v3 / win-dpapi-v1`。本次减法未替换它，也没有修改用户设置或自动更新渠道。
 - **Windows B 源码候选：** `refactor/plium-minimal-runtime-20261121`，源自 `24e4e17`，追加删除无依据的源码字符串测试和修正安装脚本，尚未合并或推送。
@@ -135,7 +135,7 @@ Windows A 执行结果（双显示器）：
 | 门禁 | 结果 | 具体证据 |
 |---|---|---|
 | Windows B 自动化 | **PASS（当前提交）** | 本地 TypeScript、93 文件 / 967 个 Vitest 测试与 Electron-Vite 构建，全退出码 0（`v1.0.0`）；`v1.0.1` 为 94 文件 / 986 测试。`eed31d1` 的 GitHub CI `44438535764` success。 |
-| Windows B 隔离 IPC | **PASS** | 10/10 合成数据测试：文字/图片/文件导入、一行⇄三行高度 210⇄522px、置顶保留、清理与删除；记录 `K:\AIControl\CV-Delivery-20261107\plium-isolated-native-qa\cdp-synthetic-e2e-result.json`。 |
+| Windows B 隔离 IPC | **PASS** | 10/10 合成数据测试：文字/图片/文件导入、一行⇄三行高度 210⇄522px、置顶保留、清理与删除；合成验收记录 `cdp-synthetic-e2e-result.json` 保存在本地私有证据库。 |
 | Windows B 真实触顶 | **PASS（会话连接时）** | 真鼠标触顶部居中区后 DOM `is-open=true`，鼠标移开复原 `is-open=false`。 |
 | Windows B 真实 Alt+C | **PASS（会话连接时）** | Windows 键盘事件两次呼出/关闭；DOM 状态逐次验证。 |
 | Windows B 托盘左键 | **PASS** | Win11 真实隐藏托盘图标物理左键呼出，renderer `is-open=true`。 |

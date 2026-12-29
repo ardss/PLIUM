@@ -20,6 +20,7 @@
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "test": "vitest run",
+    "qa:isolated": "node scripts/qa/run.mjs",
     "audit:deps": "node scripts/audit-dependencies.mjs",
     "audit:licenses": "node scripts/audit-licenses.mjs",
     "postinstall": "install-electron"

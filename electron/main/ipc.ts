@@ -5,7 +5,7 @@
  * renderer calls them through the typed preload bridge, so a signature mismatch
  * is a compile-time error rather than a runtime one.
  */
-import { app, ipcMain, nativeImage, shell, net } from 'electron'
+import { app, ipcMain, nativeImage, shell, net, type IpcMainInvokeEvent } from 'electron'
 import { fetchImageBytes } from './boundedImage'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -187,11 +187,12 @@ async function writeImageWithNamedFile(imagePath: string, namedPath: string): Pr
  * Type-checked registration helper: guarantees the handler's return matches the
  * contract declared in InvokeMap.
  */
-function handle<C extends InvokeChannel>(
+function registerHandler<C extends InvokeChannel>(
   channel: C,
-  fn: (...args: InvokeMap[C]['args']) => Promise<InvokeMap[C]['result']> | InvokeMap[C]['result']
+  fn: (...args: InvokeMap[C]['args']) => Promise<InvokeMap[C]['result']> | InvokeMap[C]['result'],
+  guard?: (channel: InvokeChannel, event: IpcMainInvokeEvent, args: unknown[]) => void
 ): void {
-  ipcMain.handle(channel, (_e, ...args) => fn(...(args as InvokeMap[C]['args'])))
+  ipcMain.handle(channel, (e, ...args) => { guard?.(channel, e, args); return fn(...(args as InvokeMap[C]['args'])) })
 }
 
 /** Apply launch-at-login to the OS and return the state Windows actually kept. */
@@ -203,7 +204,15 @@ export async function syncLoginItemSettings(launchAtLogin?: boolean): Promise<vo
   }
 }
 
-export function registerIpc(): void {
+export function registerIpc(allowedChannels?: ReadonlySet<InvokeChannel>, guard?: (channel: InvokeChannel, event: IpcMainInvokeEvent, args: unknown[]) => void): void {
+  // The QA harness supplies an explicit list of safe production handlers.
+  // Normal app calls omit it and retain the original registration behavior.
+  function handle<C extends InvokeChannel>(
+    channel: C,
+    fn: (...args: InvokeMap[C]['args']) => Promise<InvokeMap[C]['result']> | InvokeMap[C]['result']
+  ): void {
+    if (!allowedChannels || allowedChannels.has(channel)) registerHandler(channel, fn, guard)
+  }
   handle('state:load', () => {
     return {
       items: getStore().toDto(),
@@ -889,7 +898,8 @@ export function registerIpc(): void {
   // Only the panel's own renderer sizes the panel window. The onboarding tour
   // runs the same components in its window, and their preview/close calls
   // must not resize the user's real panel.
-  ipcMain.handle('window:set-preview-mode', (e, active: boolean) => {
+  if (!allowedChannels || allowedChannels.has('window:set-preview-mode')) ipcMain.handle('window:set-preview-mode', (e, active: boolean) => {
+    guard?.('window:set-preview-mode', e, [active])
     const onboarding = getOnboardingWindow()
     if (onboarding && !onboarding.isDestroyed() && e.sender === onboarding.webContents) return
     import('./window').then(m => m.setPreviewMode(active))

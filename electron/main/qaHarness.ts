@@ -13,7 +13,7 @@ const root = process.env.PLIUM_QA_ROOT
 const token = process.env.PLIUM_QA_TOKEN
 const phase = process.env.PLIUM_QA_PHASE
 if (!root || !token || !/^[0-9a-f]{32}$/.test(token) ||
-  !['write', 'read'].includes(phase ?? '') ||
+  !['write', 'read', 'verify'].includes(phase ?? '') ||
   basename(root) !== 'PLIUM-QA-' + token ||
   realpathSync(dirname(root)).toLowerCase() !== realpathSync(tmpdir()).toLowerCase() ||
   lstatSync(root).isSymbolicLink() ||
@@ -135,12 +135,14 @@ async function main(): Promise<void> {
     entries.push('new process cold read via real preload: full text, pin/note, image, file and settings')
     // Exercise the production store's bulk clear guard. The real clipboard-
     // clearing IPC is intentionally not registered in this isolated runner.
-    store.clearUnpinned()
-    const retained = (await state()).items
-    assert.equal(retained.length, 1)
-    assert.equal(retained[0].id, pinned.id)
-    assert(store.persistSync())
-    entries.push('real store bulk clear preserves protected item')
+    if (phase === 'read') {
+      store.clearUnpinned()
+      const retained = (await state()).items
+      assert.equal(retained.length, 1)
+      assert.equal(retained[0].id, pinned.id)
+      assert(store.persistSync())
+      entries.push('real store bulk clear preserves protected item')
+    }
   }
   const raw = readFileSync(PATHS.indexFile(), 'utf8')
   const envelope = JSON.parse(raw)
@@ -151,7 +153,7 @@ async function main(): Promise<void> {
   assert(payload.startsWith('PLIUM-WIN-DPAPI-TEXT-V1:'))
   assert(!payload.includes('PLIUM-QA:'))
   entries.push('encrypted DPAPI v3 index and encrypted long-text sidecar')
-  writeFileSync(receipt, JSON.stringify({ ok:true, phase, entries, profile, length:text.length, sha256:hash(text), settings:loadSettings().updateMode }, null, 2))
+  writeFileSync(receipt, JSON.stringify({ ok:true, phase, appVersion:app.getVersion(), entries, profile, length:text.length, sha256:hash(text), settings:loadSettings().updateMode }, null, 2))
   win.destroy()
   app.exit(0)
 }

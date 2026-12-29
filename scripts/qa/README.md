@@ -39,3 +39,32 @@ file/image drag, actual system clipboard, global hotkey/tray and physical
 screen edge interactions remain excluded. Do not run the production installer
 with /S as the active user: same-user registry and process-close behavior can
 affect the daily installation, even with a different /D path.
+
+## Real isolated NSIS lifecycle
+
+Run `npm run qa:installer` on Windows (PowerShell 7 and 7-Zip installed). The
+builder uses the local Electron runtime and the same electron-builder NSIS
+toolchain, but a new token-namespaced app/product/executable and the separate
+QA harness payload. It produces x64 versions 1.0.0 and 1.0.1 in a dedicated
+temporary build root. No production artifacts are repacked. The installers
+are deliberately unsigned and avoid elevation, all-users install, app launch,
+shortcuts and AppData deletion.
+
+The runner checks both archive payloads and hashes, verifies fresh QA-only
+registry/install/profile, runs silent current-user installation into the
+explicit QA root, checks installed EXE/ASAR bytes, then runs the installed
+QA binary with the same guarded isolated fixture profile. Actual upgrade,
+rollback and uninstall are executed. On each installer step pre/post
+synthetic profile SHA metadata must match, and after uninstall the QA
+registration and installed executable must be gone. The final receipt
+`installer-lifecycle.json` contains each step and the cold read hash. Large
+temporary build outputs remain for inspection; no automatic deletion on
+failure. Use `npm run qa:installer:build` to build without executing installers,
+then run `pwsh -NoProfile -File scripts/qa/test-installer.ps1 -Root <printed-root>`
+after inspecting both QA configurations. The scripts stop on first failure
+and do not kill production or QA application instances.
+
+This proves the real **QA-identity** NSIS lifecycle plus installed QA app
+execution. It does not claim exact production executable/installer
+install-time behavior, signed update-feed delivery, or native desktop UI
+interaction. Production installer and daily installed instance remain intact.

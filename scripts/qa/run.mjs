@@ -32,6 +32,7 @@ writeFileSync(join(root, 'qa.html'), '<!doctype html><meta charset="utf-8"><meta
 await build({entryPoints:[join(repo,'electron/main/qaHarness.ts')],outfile:join(root,'main.cjs'),bundle:true,platform:'node',format:'cjs',plugins:[resolvePackages],external:['electron'],logLevel:'warning'})
 await build({entryPoints:[join(repo,'electron/preload/index.ts')],outfile:join(root,'preload.cjs'),bundle:true,platform:'node',format:'cjs',external:['electron'],logLevel:'warning'})
 console.log('QA directory:',root)
+if(process.argv.includes('--build-only'))process.exit(0)
 const exe=join(repo,'node_modules/electron/dist/electron.exe')
 for(const phase of ['write','read']){
   const env={...process.env,PLIUM_QA_ROOT:root,PLIUM_QA_TOKEN:token,PLIUM_QA_PHASE:phase,NODE_PATH:join(repo,'node_modules')}

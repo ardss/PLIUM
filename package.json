@@ -21,6 +21,8 @@
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "test": "vitest run",
     "qa:isolated": "node scripts/qa/run.mjs",
+    "qa:installer:build": "node scripts/qa/build-installer.mjs",
+    "qa:installer": "node scripts/qa/build-installer.mjs --run",
     "audit:deps": "node scripts/audit-dependencies.mjs",
     "audit:licenses": "node scripts/audit-licenses.mjs",
     "postinstall": "install-electron"

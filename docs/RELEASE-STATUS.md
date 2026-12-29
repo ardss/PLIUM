@@ -1,9 +1,16 @@
 # PLIUM（叠间）发行验收状态
 
-更新日期：2026-12-28。**以下“历史验收”仅代表当时对应代码与安装包，不适用于新的精简分支。** 用户历史资料、备份与剪贴板内容不得上传公共仓库。
+更新日期：2026-12-29。**以下“历史验收”仅代表当时对应代码与安装包，不适用于新的精简分支。** 用户历史资料、备份与剪贴板内容不得上传公共仓库。
 
 
-## 2026-12-28 — Current local candidate (not published)
+## 2026-12-29 — Public opt-in preview
+
+- [v1.0.2-beta.1](https://github.com/ardss/PLIUM/releases/tag/v1.0.2-beta.1) is now public as an explicit prerelease; v1.0.1 remains the latest stable version. The release tag points to the exact frozen build source `d4ad526ebf1902344c18641a0d82e03922f6ed4a`, not the later QA-only code changes.
+- The two published assets are the precise 136276197-byte unsigned installer (SHA-256 `8A8E87690DBCD7D45CDDA7009242F2176016CECABA4BA1C8CA93728CAFAB1FC0`) and its `.sha256` sidecar. GitHub's asset digest matched before and after publication. This manual-download preview intentionally omits `latest.yml` and blockmap; the stable automatic-update feed remains unchanged.
+- [Windows quality CI](https://github.com/ardss/PLIUM/actions/runs/52478182949) passed on `3ca7057`, including typecheck, tests, dependency and license checks. The separately named, isolated QA installer additionally passed real install/upgrade/rollback/uninstall with synthetic DPAPI data. This is NOT acceptance of the production installer itself or native desktop clipboard/drag/tray/hotkey interactions. The maintainer authorized a preview with those remaining limitations disclosed, not a stable-release promotion.
+- The website remains local source only, and points to stable v1.0.1 intentionally. No hosting/domain was configured or deployed. No daily user data, process, installation, or settings were changed.
+
+## 2026-12-28 — Historical frozen-local candidate status (before publication)
 
 - Public release remains v1.0.1; local candidate is 1.0.2-beta.1. Frozen build SHA `d4ad526ebf1902344c18641a0d82e03922f6ed4a`. Subsequent documentation and CI-only corrections do not change packaged runtime. Earlier candidates `66989c3` and `d58846b` are superseded.
 - Exact installer SHA-256 `8A8E87690DBCD7D45CDDA7009242F2176016CECABA4BA1C8CA93728CAFAB1FC0`, 136276197 bytes. Packaged app.asar SHA-256 `D3426D32BC380E678441A7C042BCF46D837C02A70E848D99A2671A430A97DAF6`.

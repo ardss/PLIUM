@@ -32,7 +32,7 @@ PLIUM runs on Windows 10/11 x64. Not every third-party app accepts every drop fo
 
 ## Preview status and downloads
 
-**Latest: `v1.0.1`** — [PLIUM Releases](https://github.com/ardss/PLIUM/releases) · [v1.0.1 release notes](docs/RELEASE-NOTES-v1.0.1.md). It adds the owned update channel, the license/NOTICE compliance set and the in-repo release tooling. The first release `v1.0.0` remains available.
+**Latest stable: `v1.0.1`** — [PLIUM Releases](https://github.com/ardss/PLIUM/releases) · [v1.0.1 release notes](docs/RELEASE-NOTES-v1.0.1.md). It adds the owned update channel, the license/NOTICE compliance set and the in-repo release tooling. The first release `v1.0.0` remains available.
 
 Verified before publishing `v1.0.1`: 94 test files / 986 tests, TypeScript, Electron-Vite build, production dependency audit (0 vulnerabilities), runtime license audit, a `verify-release` check that installer / `latest.yml` / `app-update.yml` agree, and a real `1.0.0 → 1.0.1` upgrade on the maintainer's dual-monitor Windows A machine — installer hash matched, single main instance, and `items.json` byte-identical across the upgrade with `payloads` 56 / `images` 60 preserved.
 
@@ -44,7 +44,7 @@ Verified before publishing `v1.0.1`: 94 test files / 986 tests, TypeScript, Elec
 
 See the [current release gates and risk register](docs/RELEASE-STATUS.md). **Do not use upstream Edge-Drop installers to update PLIUM.**
 
-Local 1.0.2-beta.1 is not a public release. See [current candidate status](docs/RELEASE-STATUS.md).
+**Opt-in preview: [v1.0.2-beta.1](https://github.com/ardss/PLIUM/releases/tag/v1.0.2-beta.1).** Download manually; it does not replace stable v1.0.1 or publish automatic-update metadata. The exact unsigned candidate is publicly available, with its SHA-256 and the remaining native desktop / production-installer acceptance limits disclosed. Back up history before trying the preview. See [release status](docs/RELEASE-STATUS.md).
 
 ## Build from source
 
